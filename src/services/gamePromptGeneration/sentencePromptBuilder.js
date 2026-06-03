@@ -38,10 +38,7 @@ export function generateSentenceGameChallenge({
 		templateId: generatedSentence.templateId,
 		gameProfile,
 	}
-	const expectedJapaneseTranslation =
-		mode === "translate"
-			? null
-			: generatedSentence.japaneseTranslation
+	const expectedJapaneseTranslation = generatedSentence.japaneseTranslation
 	const prompt = buildPromptForMode({
 		mode,
 		difficulty,

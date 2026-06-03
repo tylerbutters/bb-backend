@@ -120,7 +120,7 @@ afterEach(() => {
 })
 
 describe("game routes", () => {
-	it("requires login before returning generated check results", async () => {
+	it("requires login before checking generated challenge answers", async () => {
 		clearGameChallenges()
 		const prompt = await generateGamePrompt({
 			mode: "particles",
@@ -149,7 +149,7 @@ describe("game routes", () => {
 		})
 	})
 
-	it("requires login when a challenge cannot be checked from a saved challenge", async () => {
+	it("requires login before challenge checks without a saved challenge", async () => {
 		clearGameChallenges()
 		delete process.env.OPENAI_API_KEY
 		console.log = () => {}
@@ -175,7 +175,7 @@ describe("game routes", () => {
 		})
 	})
 
-	it("requires login before loading generated challenge feedback", async () => {
+	it("requires login before using the feedback compatibility route", async () => {
 		clearGameChallenges()
 		delete process.env.OPENAI_API_KEY
 		console.log = () => {}
@@ -207,7 +207,7 @@ describe("game routes", () => {
 		})
 	})
 
-	it("returns incorrect generated results with quota and loads feedback separately", async () => {
+	it("uses the AI checker for generated challenge answers", async () => {
 		clearGameChallenges()
 		delete process.env.OPENAI_API_KEY
 		console.log = () => {}
@@ -237,35 +237,13 @@ describe("game routes", () => {
 			})
 			const checkResult = await readResponse(checkResponse)
 
-			assert.equal(checkResult.status, 200)
-			assert.equal(checkResult.body.correct, false)
-			assert.equal(checkResult.body.feedback, "")
-			assert.equal(checkResult.body.feedbackPending, true)
-			assert.equal(checkResult.body.quota.used, 1)
-			assert.equal(
-				checkResult.body.quota.remaining,
-				checkResult.body.quota.limit - checkResult.body.quota.used,
-			)
-
-			const feedbackResponse = await fetch(`${baseUrl}/api/v1/games/feedback`, {
-				method: "POST",
-				headers: {
-					"content-type": "application/json",
-					cookie: `${SESSION_COOKIE_NAME}=${sessionToken}`,
-				},
-				body: JSON.stringify(requestBody),
-			})
-			const feedbackResult = await readResponse(feedbackResponse)
-
-			assert.equal(feedbackResult.status, 200)
-			assert.equal(feedbackResult.body.correct, false)
-			assert.match(feedbackResult.body.feedback, /Correct sentence: 私は 寿司を 食べた/)
-			assert.equal(feedbackResult.body.quota.used, 1)
+			assert.equal(checkResult.status, 503)
+			assert.equal(checkResult.body.error.code, "AI_SERVICE_NOT_CONFIGURED")
 		})
 
 		assert.equal(
-			calls.some((call) => call.sql.includes("UPDATE user_game_results")),
-			true,
+			calls.some((call) => call.sql.includes("INSERT INTO user_game_results")),
+			false,
 		)
 	})
 })

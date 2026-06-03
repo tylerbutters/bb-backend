@@ -5,7 +5,6 @@ import { clearGameChallenges } from "./gameChallengeStore.js"
 import {
 	checkGameAnswer,
 	checkSandboxSentence,
-	generateChallengeAnswerFeedback,
 	generateGamePrompt,
 	getGameCheckInstructions,
 	validateConjugationPrompt,
@@ -196,13 +195,14 @@ describe("getGameCheckInstructions", () => {
 })
 
 describe("checkGameAnswer", () => {
-	it("checks generated particle games without calling AI", async () => {
+	it("uses AI checks for generated particle games", async () => {
 		clearGameChallenges()
 		const prompt = await generateGamePrompt({
 			mode: "particles",
 			difficulty: "easy",
 			randomNumber: () => 0,
 		})
+		const calls = []
 
 		const result = await checkGameAnswer(
 			{
@@ -213,56 +213,72 @@ describe("checkGameAnswer", () => {
 				challengeId: prompt.challengeId,
 			},
 			{
-				checkAnswer: async () => {
-					throw new Error("AI should not be called for generated particle checks")
+				checkAnswer: async (checkPayload) => {
+					calls.push(checkPayload)
+					return { correct: true, feedback: "Good particle choice." }
 				},
 			},
 		)
 
-		assert.deepEqual(result, { correct: true, feedback: "" })
+		assert.deepEqual(result, { correct: true, feedback: "Good particle choice." })
+		assert.equal(calls.length, 1)
+		assert.equal(calls[0].gameTitle, "particles")
+		assert.match(calls[0].checkInstructions, /particle choice/)
+		assert.match(calls[0].checkInstructions, /strong guidance/)
+		assert.equal(calls[0].checkerContext.targetSkill, "particles")
+		assert.equal(calls[0].checkerContext.strictness, "strict")
+		assert.deepEqual(calls[0].checkerContext.referenceAnswers, [
+			"私は寿司を食べる",
+			"わたしはすしをたべる",
+		])
+		assert.deepEqual(
+			calls[0].checkerContext.particleSlots.map((slot) => slot.particle),
+			["は", "を"],
+		)
 	})
 
-	it("checks generated conjugation games against the conjugated answer", async () => {
+	it("caches generated-game AI checks by answer", async () => {
 		clearGameChallenges()
 		const prompt = await generateGamePrompt({
 			mode: "conjugations",
 			difficulty: "easy",
 			randomNumber: () => 0,
 		})
+		const calls = []
+		const payload = {
+			mode: "conjugations",
+			difficulty: "easy",
+			prompt: prompt.prompt,
+			answer: "私は寿司を食べる",
+			challengeId: prompt.challengeId,
+		}
+		const options = {
+			checkAnswer: async (checkPayload) => {
+				calls.push(checkPayload)
+				return { correct: true, feedback: "Good." }
+			},
+		}
 
-		const correctResult = await checkGameAnswer(
-			{
-				mode: "conjugations",
-				difficulty: "easy",
-				prompt: prompt.prompt,
-				answer: "私は寿司を食べた",
-				challengeId: prompt.challengeId,
-			},
-			{
-				checkAnswer: async () => {
-					throw new Error("AI should not be called for generated conjugation checks")
-				},
-			},
-		)
-		const incorrectResult = await checkGameAnswer(
-			{
-				mode: "conjugations",
-				difficulty: "easy",
-				prompt: prompt.prompt,
-				answer: "私は寿司を食べる",
-				challengeId: prompt.challengeId,
-			},
-			{
-				checkAnswer: async () => {
-					throw new Error("AI should not be called for generated conjugation checks")
-				},
-			},
-		)
+		const firstResult = await checkGameAnswer(payload, options)
+		const secondResult = await checkGameAnswer(payload, options)
 
-		assert.deepEqual(correctResult, { correct: true, feedback: "" })
-		assert.equal(incorrectResult.correct, false)
-		assert.match(incorrectResult.feedback, /Correct sentence: 私は 寿司を 食べた/)
-		assert.match(incorrectResult.feedback, /conjugation/)
+		assert.deepEqual(firstResult, { correct: true, feedback: "Good." })
+		assert.deepEqual(secondResult, { correct: true, feedback: "Good." })
+		assert.equal(calls.length, 1)
+		assert.match(calls[0].checkInstructions, /conjugation/)
+		assert.equal(calls[0].checkerContext.targetSkill, "conjugation")
+		assert.equal(calls[0].checkerContext.strictness, "strict")
+		assert.deepEqual(calls[0].checkerContext.referenceAnswers, [
+			"私は寿司を食べた",
+			"わたしはすしをたべた",
+		])
+		assert.deepEqual(calls[0].checkerContext.targetConjugations, [
+			{
+				base: "食べる / たべる",
+				expected: "食べた",
+				conjugation: ["past"],
+			},
+		])
 	})
 
 	it("uses AI checks for translate games and caches repeated challenge answers", async () => {
@@ -293,80 +309,46 @@ describe("checkGameAnswer", () => {
 		assert.deepEqual(firstResult, { correct: true, feedback: "Good." })
 		assert.deepEqual(secondResult, { correct: true, feedback: "Good." })
 		assert.equal(calls.length, 1)
+		assert.match(calls[0].checkInstructions, /example translations/)
+		assert.equal(calls[0].checkerContext.targetSkill, "translation")
+		assert.equal(calls[0].checkerContext.strictness, "flexible")
+		assert.deepEqual(calls[0].checkerContext.referenceAnswers, [
+			"私は寿司を食べる",
+			"わたしはすしをたべる",
+		])
 	})
 
-	it("uses AI for incorrect generated-game feedback while keeping generated correctness", async () => {
-		clearGameChallenges()
-		const prompt = await generateGamePrompt({
-			mode: "conjugations",
-			difficulty: "easy",
-			randomNumber: () => 0,
-		})
-		const calls = []
-
-		const result = await generateChallengeAnswerFeedback(
-			{
-				mode: "conjugations",
+	it("uses flexible reference context for subjective generated games", async () => {
+		for (const mode of ["fix sentence", "reorder"]) {
+			clearGameChallenges()
+			const prompt = await generateGamePrompt({
+				mode,
 				difficulty: "easy",
-				prompt: prompt.prompt,
-				answer: "私は寿司を食べる",
-				challengeId: prompt.challengeId,
-			},
-			{
-				generateFeedback: async (payload) => {
-					calls.push(payload)
-					return "Use 食べた for the past tense."
+				randomNumber: () => 0,
+			})
+			const calls = []
+
+			const result = await checkGameAnswer(
+				{
+					mode,
+					difficulty: "easy",
+					prompt: prompt.prompt,
+					answer: "私は寿司を食べる",
+					challengeId: prompt.challengeId,
 				},
-			},
-		)
+				{
+					checkAnswer: async (checkPayload) => {
+						calls.push(checkPayload)
+						return { correct: true, feedback: "Good." }
+					},
+				},
+			)
 
-		assert.deepEqual(result, {
-			correct: false,
-			feedback: "Use 食べた for the past tense.",
-		})
-		assert.equal(calls.length, 1)
-		assert.equal(calls[0].expectedAnswer, "私は 寿司を 食べた")
-		assert.deepEqual(calls[0].answerDiff, {
-			expectedAnswer: "私は 寿司を 食べた",
-			submittedAnswer: "私は寿司を食べる",
-			matchedPrefix: "私は 寿司を",
-			expectedChunk: "食べた",
-			submittedChunk: "食べる",
-		})
-		assert.match(calls[0].checkInstructions, /conjugation/)
-	})
-
-	it("caches generated-game AI feedback by answer", async () => {
-		clearGameChallenges()
-		const prompt = await generateGamePrompt({
-			mode: "conjugations",
-			difficulty: "easy",
-			randomNumber: () => 0,
-		})
-		const calls = []
-		const payload = {
-			mode: "conjugations",
-			difficulty: "easy",
-			prompt: prompt.prompt,
-			answer: "私は寿司を食べる",
-			challengeId: prompt.challengeId,
+			assert.deepEqual(result, { correct: true, feedback: "Good." })
+			assert.equal(calls.length, 1)
+			assert.equal(calls[0].checkerContext.strictness, "flexible")
+			assert.equal(calls[0].checkerContext.referenceAnswers.length, 2)
 		}
-		const options = {
-			generateFeedback: async (feedbackPayload) => {
-				calls.push(feedbackPayload)
-				return "Use 食べた for the past tense."
-			},
-		}
-
-		const firstResult = await generateChallengeAnswerFeedback(payload, options)
-		const secondResult = await generateChallengeAnswerFeedback(payload, options)
-
-		assert.deepEqual(firstResult, {
-			correct: false,
-			feedback: "Use 食べた for the past tense.",
-		})
-		assert.deepEqual(secondResult, firstResult)
-		assert.equal(calls.length, 1)
 	})
 
 	it("falls back to AI when a generated challenge is no longer available", async () => {

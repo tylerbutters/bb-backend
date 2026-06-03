@@ -8,10 +8,7 @@ export function saveGameChallenge({
 	mode,
 	difficulty,
 	prompt,
-	expectedAnswers = [],
-	expectedAnswerFeedbackText = "",
-	expectedAnswerParts = [],
-	expectedAnswerKanaParts = [],
+	checkerContext = null,
 }) {
 	if (!challengeId) return null
 
@@ -22,12 +19,8 @@ export function saveGameChallenge({
 		mode,
 		difficulty,
 		prompt: normalizePrompt(prompt),
-		expectedAnswers,
-		expectedAnswerFeedbackText,
-		expectedAnswerParts,
-		expectedAnswerKanaParts,
+		checkerContext,
 		checkResultsByAnswer: new Map(),
-		feedbackResultsByAnswer: new Map(),
 		expiresAt: Date.now() + CHALLENGE_TTL_MS,
 	}
 
@@ -64,17 +57,6 @@ export function getCachedGameChallengeResult(challenge, answerKey) {
 
 export function cacheGameChallengeResult(challenge, answerKey, result) {
 	challenge?.checkResultsByAnswer?.set(answerKey, { ...result })
-}
-
-export function getCachedGameChallengeFeedback(challenge, answerKey) {
-	const cachedResult = challenge?.feedbackResultsByAnswer?.get(answerKey)
-	if (!cachedResult) return null
-
-	return { ...cachedResult }
-}
-
-export function cacheGameChallengeFeedback(challenge, answerKey, result) {
-	challenge?.feedbackResultsByAnswer?.set(answerKey, { ...result })
 }
 
 export function clearGameChallenges() {

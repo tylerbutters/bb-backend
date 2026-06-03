@@ -12,14 +12,11 @@ import {
 	assertCanUseChallengeCheck,
 	getUserGameQuota,
 	recordGameResult,
-	updateGameResultFeedback,
 } from "../services/gameStats.js"
 import {
 	checkGameAnswer,
-	checkGeneratedGameAnswer,
 	checkSandboxSentence,
 	generateGamePrompt,
-	generateChallengeAnswerFeedback,
 } from "../services/games.js"
 import { getSessionByToken } from "../services/sessions.js"
 import { translateJapanese } from "../services/translate.js"
@@ -131,44 +128,6 @@ router.post(
 			remaining: quotaBeforeCheck.remaining,
 		})
 
-		const generatedResult = checkGeneratedGameAnswer(req.validated.body)
-
-		if (generatedResult) {
-			const quota = await recordResultAndGetQuota(currentUser.id, {
-				challengeId,
-				mode,
-				difficulty,
-				prompt,
-				answer,
-				result: generatedResult,
-			})
-			logGameEvent("check completed", {
-				requestId: req.requestId,
-				userId: currentUser.id,
-				mode,
-				difficulty,
-				challengeId,
-				checker: "local",
-				correct: generatedResult.correct,
-				remaining: quota.remaining,
-			})
-
-			res.status(200).send(
-				generatedResult.correct
-					? {
-							...generatedResult,
-							quota,
-						}
-					: {
-							...generatedResult,
-							feedback: "",
-							feedbackPending: true,
-							quota,
-						},
-			)
-			return
-		}
-
 		const result = await checkGameAnswer(req.validated.body)
 		const quota = await recordResultAndGetQuota(currentUser.id, {
 			challengeId,
@@ -196,6 +155,8 @@ router.post(
 	}),
 )
 
+// Older frontend builds used this as a second request after local correctness.
+// Keep it as an AI-backed compatibility route so correctness and feedback stay coupled.
 router.post(
 	"/feedback",
 	validateBody(gameCheckSchema),
@@ -222,13 +183,7 @@ router.post(
 			remaining: quotaBeforeFeedback.remaining,
 		})
 
-		const result = await generateChallengeAnswerFeedback(req.validated.body)
-		if (!result) {
-			throw new HttpError(404, "Feedback is not available for this challenge.", {
-				code: "CHALLENGE_FEEDBACK_NOT_AVAILABLE",
-			})
-		}
-
+		const result = await checkGameAnswer(req.validated.body)
 		const quota = await recordResultAndGetQuota(currentUser.id, {
 			challengeId,
 			mode,
@@ -236,11 +191,6 @@ router.post(
 			prompt,
 			answer,
 			result,
-		})
-		await updateGameResultFeedback({
-			userId: currentUser.id,
-			challengeId,
-			feedback: result.feedback,
 		})
 		logGameEvent("feedback completed", {
 			requestId: req.requestId,

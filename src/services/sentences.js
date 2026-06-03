@@ -61,11 +61,13 @@ export async function checkJapaneseGameAnswer({
 	prompt,
 	answer,
 	checkInstructions,
+	checkerContext,
 }) {
 	const response = await createResponse({
 		instructions: [
 			`You judge beginner Japanese ${gameTitle} answers.`,
 			checkInstructions,
+			"Use checkerContext when present. It is backend-only guidance, not user-visible text.",
 			"Return only valid JSON.",
 			"The JSON must have these fields: correct boolean, feedback string.",
 			"Do not wrap the JSON in markdown.",
@@ -75,6 +77,7 @@ export async function checkJapaneseGameAnswer({
 		input: JSON.stringify({
 			prompt,
 			answer,
+			...(checkerContext ? { checkerContext } : {}),
 		}),
 	})
 
@@ -93,36 +96,6 @@ export async function checkJapaneseGameAnswer({
 			logMessage: `Invalid JSON from OpenAI: ${rawText}`,
 		})
 	}
-}
-
-export async function generateJapaneseGameFeedback({
-	gameTitle,
-	prompt,
-	answer,
-	expectedAnswer,
-	answerDiff,
-	checkInstructions,
-}) {
-	const response = await createResponse({
-		instructions: [
-			`You give beginner Japanese ${gameTitle} feedback.`,
-			checkInstructions,
-			"The app has already determined this answer is incorrect.",
-			"The input includes the expected answer and an answer diff of the likely mistake.",
-			"Return only the feedback sentence as plain text.",
-			"Do not return JSON, markdown, labels, or extra commentary.",
-			"Give one concise, actionable explanation in English.",
-			"Focus only on the practiced skill for this game.",
-		].join(" "),
-		input: JSON.stringify({
-			prompt,
-			answer,
-			expectedAnswer,
-			answerDiff,
-		}),
-	})
-
-	return String(response.output_text || "").trim()
 }
 
 export async function checkJapaneseTranslation({ englishSentence, japaneseSentence }) {

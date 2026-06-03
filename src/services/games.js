@@ -9,25 +9,12 @@ import {
 	normalizeJapaneseAnswerText,
 } from "./gamePromptGeneration/answerText.js"
 import {
-	cacheGameChallengeFeedback,
 	cacheGameChallengeResult,
 	findGameChallenge,
-	getCachedGameChallengeFeedback,
 	getCachedGameChallengeResult,
 	saveGameChallenge,
 } from "./gameChallengeStore.js"
-import { checkJapaneseGameAnswer, generateJapaneseGameFeedback } from "./sentences.js"
-
-const GENERATED_CHECK_FEEDBACK_BY_MODE = {
-	conjugations: (expectedAnswer) =>
-		`Correct sentence: ${expectedAnswer}. Check the conjugation on the target word.`,
-	"fix sentence": (expectedAnswer) =>
-		`Correct sentence: ${expectedAnswer}. Compare it with the provided sentence and look for the changed word or particle.`,
-	particles: (expectedAnswer) =>
-		`Correct sentence: ${expectedAnswer}. Check which particles attach to each word.`,
-	reorder: (expectedAnswer) =>
-		`Correct order: ${expectedAnswer}. Keep the same chunks, but move them into this order.`,
-}
+import { checkJapaneseGameAnswer } from "./sentences.js"
 
 const GAME_CHECK_INSTRUCTIONS = {
 	translate: [
@@ -66,6 +53,39 @@ const GAME_CHECK_INSTRUCTIONS = {
 		"Mark correct when the provided sentence elements are in a natural order for the target meaning.",
 		"Do not mark incorrect or give feedback about particles, conjugation, vocabulary, or other non-order issues unless they make the word order impossible to identify.",
 	].join(" "),
+}
+
+const CHECKER_CONTEXT_RULES = {
+	translate: {
+		targetSkill: "translation",
+		strictness: "flexible",
+		instruction:
+			"If checkerContext.referenceAnswers is provided, use those answers as example translations, not the only correct answers. Accept other natural Japanese that communicates the same meaning.",
+	},
+	conjugations: {
+		targetSkill: "conjugation",
+		strictness: "strict",
+		instruction:
+			"If checkerContext.referenceAnswers is provided, use those answers and targetConjugations as the expected conjugation target. Accept kanji/kana and minor spacing variation, but the practiced conjugation must be correct.",
+	},
+	"fix sentence": {
+		targetSkill: "fix-mistake",
+		strictness: "flexible",
+		instruction:
+			"If checkerContext.referenceAnswers is provided, use them as example corrections, not exhaustive answers. Accept other natural word choices when they fix the focused mistake and preserve the target meaning.",
+	},
+	particles: {
+		targetSkill: "particles",
+		strictness: "strict",
+		instruction:
+			"If checkerContext.referenceAnswers is provided, use those answers and particleSlots as strong guidance for the expected particles. Accept kanji/kana and minor spacing variation, but the practiced particle choices should match their intended function.",
+	},
+	reorder: {
+		targetSkill: "word-order",
+		strictness: "flexible",
+		instruction:
+			"If checkerContext.referenceAnswers is provided, use them as one natural order, not the only correct order. Accept other natural orders when they preserve the target meaning and use the provided sentence parts coherently.",
+	},
 }
 
 const SANDBOX_CHECK_INSTRUCTIONS = [
@@ -201,16 +221,18 @@ export async function generateGamePrompt({
 
 	const challengeId = randomUUID()
 	const promptData = generatedChallenge.prompt
-	const expectedAnswerData = buildExpectedAnswerData(
-		generatedChallenge.expectedJapaneseTranslation,
-	)
+	const checkerContext = buildGameCheckerContext({
+		mode,
+		expectedJapaneseTranslation: generatedChallenge.expectedJapaneseTranslation,
+		promptJapaneseTranslation: promptData.japaneseTranslation,
+	})
 
 	saveGameChallenge({
 		challengeId,
 		mode,
 		difficulty,
 		prompt: promptData.prompt,
-		...expectedAnswerData,
+		checkerContext,
 	})
 
 	return {
@@ -219,32 +241,11 @@ export async function generateGamePrompt({
 	}
 }
 
-function buildExpectedAnswerData(expectedJapaneseTranslation) {
-	return {
-		expectedAnswers: buildAcceptedJapaneseAnswerTexts(expectedJapaneseTranslation),
-		expectedAnswerFeedbackText: buildJapaneseAnswerFeedbackText(expectedJapaneseTranslation),
-		expectedAnswerParts: buildJapaneseAnswerFeedbackParts(expectedJapaneseTranslation),
-		expectedAnswerKanaParts: buildJapaneseAnswerFeedbackParts(
-			expectedJapaneseTranslation,
-			"kana",
-		),
-	}
-}
-
 export async function checkGameAnswer(
 	{ mode, prompt, answer, challengeId, difficulty = "easy" },
 	{ checkAnswer = checkJapaneseGameAnswer } = {},
 ) {
 	const checkInstructions = getGameCheckInstructions(mode)
-	const generatedCheckResult = checkGeneratedGameAnswer({
-		mode,
-		prompt,
-		answer,
-		challengeId,
-		difficulty,
-	})
-	if (generatedCheckResult) return generatedCheckResult
-
 	const { challenge, answerKey } = getSavedChallengeCheckData({
 		mode,
 		prompt,
@@ -254,101 +255,24 @@ export async function checkGameAnswer(
 	})
 	const cachedResult = getCachedGameChallengeResult(challenge, answerKey)
 	if (cachedResult) return cachedResult
+	const checkerContext = challenge?.checkerContext || null
 
 	const result = await checkAnswer({
 		gameTitle: mode,
 		prompt,
 		answer,
-		checkInstructions,
+		checkInstructions: appendCheckerContextInstructions({
+			checkInstructions,
+			mode,
+			checkerContext,
+		}),
+		checkerContext,
 	})
 	if (challenge) {
 		cacheGameChallengeResult(challenge, answerKey, result)
 	}
 
 	return result
-}
-
-export function checkGeneratedGameAnswer({
-	mode,
-	prompt,
-	answer,
-	challengeId,
-	difficulty = "easy",
-}) {
-	const { challenge, answerKey } = getSavedChallengeCheckData({
-		mode,
-		prompt,
-		answer,
-		challengeId,
-		difficulty,
-	})
-	if (!challenge?.expectedAnswers?.length) return null
-
-	const cachedResult = getCachedGameChallengeResult(challenge, answerKey)
-	if (cachedResult) return cachedResult
-
-	const result = buildGeneratedGameAnswerResult({ mode, answerKey, challenge })
-	if (result.correct) {
-		cacheGameChallengeResult(challenge, answerKey, result)
-	}
-
-	return result
-}
-
-export async function generateChallengeAnswerFeedback(
-	{ mode, prompt, answer, challengeId, difficulty = "easy" },
-	{ generateFeedback = generateJapaneseGameFeedback } = {},
-) {
-	const checkInstructions = getGameCheckInstructions(mode)
-	const { challenge, answerKey } = getSavedChallengeCheckData({
-		mode,
-		prompt,
-		answer,
-		challengeId,
-		difficulty,
-	})
-	if (!challenge?.expectedAnswers?.length) return null
-
-	const generatedCheckResult = buildGeneratedGameAnswerResult({ mode, answerKey, challenge })
-	if (generatedCheckResult.correct) {
-		cacheGameChallengeResult(challenge, answerKey, generatedCheckResult)
-		return generatedCheckResult
-	}
-
-	const cachedFeedbackResult = getCachedGameChallengeFeedback(challenge, answerKey)
-	if (cachedFeedbackResult) return cachedFeedbackResult
-
-	const fallbackFeedback = generatedGameFeedback(mode, challenge)
-
-	try {
-		const feedback = await generateFeedback({
-			gameTitle: mode,
-			prompt,
-			answer,
-			expectedAnswer: challenge.expectedAnswerFeedbackText || challenge.expectedAnswers[0],
-			answerDiff: buildChallengeAnswerDiff({ answer, challenge }),
-			checkInstructions,
-		})
-		const result = {
-			correct: false,
-			feedback: feedback || fallbackFeedback,
-		}
-		if (feedback) {
-			cacheGameChallengeFeedback(challenge, answerKey, result)
-		}
-		cacheGameChallengeResult(challenge, answerKey, result)
-
-			return result
-		} catch (error) {
-			const errorMessage = error?.message || "unknown error"
-			console.warn(
-				`[games] feedback generation failed; using fallback feedback (${errorMessage})`,
-			)
-			return {
-				correct: false,
-				feedback: fallbackFeedback,
-			}
-	}
 }
 
 export async function checkSandboxSentence(
@@ -363,14 +287,97 @@ export async function checkSandboxSentence(
 	})
 }
 
-function buildGeneratedGameAnswerResult({ mode, answerKey, challenge }) {
-	const normalizedExpectedAnswers = challenge.expectedAnswers.map(normalizeJapaneseAnswerText)
-	const correct = normalizedExpectedAnswers.includes(answerKey)
-
-	return {
-		correct,
-		feedback: correct ? "" : generatedGameFeedback(mode, challenge),
+function buildGameCheckerContext({
+	mode,
+	expectedJapaneseTranslation,
+	promptJapaneseTranslation,
+}) {
+	if (!Array.isArray(expectedJapaneseTranslation) || expectedJapaneseTranslation.length === 0) {
+		return null
 	}
+
+	const contextRule = CHECKER_CONTEXT_RULES[mode]
+	if (!contextRule) return null
+
+	return stripEmptyFields({
+		targetSkill: contextRule.targetSkill,
+		strictness: contextRule.strictness,
+		referenceAnswers: buildAcceptedJapaneseAnswerTexts(expectedJapaneseTranslation),
+		referenceAnswer: buildJapaneseAnswerFeedbackText(expectedJapaneseTranslation),
+		referenceAnswerParts: buildJapaneseAnswerFeedbackParts(expectedJapaneseTranslation),
+		shownJapaneseParts: buildJapaneseAnswerFeedbackParts(promptJapaneseTranslation),
+		targetConjugations: buildTargetConjugations(expectedJapaneseTranslation),
+		particleSlots: buildParticleSlots(expectedJapaneseTranslation),
+	})
+}
+
+function appendCheckerContextInstructions({ checkInstructions, mode, checkerContext }) {
+	if (!checkerContext) return checkInstructions
+
+	const contextInstruction = CHECKER_CONTEXT_RULES[mode]?.instruction
+	if (!contextInstruction) return checkInstructions
+
+	return [checkInstructions, contextInstruction].join(" ")
+}
+
+function buildTargetConjugations(sentenceChunks) {
+	if (!Array.isArray(sentenceChunks)) return []
+
+	const expectedParts = buildJapaneseAnswerFeedbackParts(sentenceChunks)
+
+	return sentenceChunks
+		.map((chunk, index) => {
+			const conjugation = Array.isArray(chunk?.conjugation) ? chunk.conjugation : []
+			if (conjugation.length === 0) return null
+
+			return {
+				base: readableChunkBase(chunk),
+				expected: expectedParts[index],
+				conjugation: conjugation.map(conjugationStepLabel).filter(Boolean),
+			}
+		})
+		.filter(Boolean)
+}
+
+function buildParticleSlots(sentenceChunks) {
+	if (!Array.isArray(sentenceChunks)) return []
+
+	const expectedParts = buildJapaneseAnswerFeedbackParts(sentenceChunks)
+
+	return sentenceChunks
+		.map((chunk, index) => {
+			const particle = String(chunk?.particle || "").trim()
+			if (!particle) return null
+
+			return {
+				word: readableChunkBase(chunk),
+				particle,
+				expected: expectedParts[index],
+			}
+		})
+		.filter(Boolean)
+}
+
+function readableChunkBase(chunk) {
+	return [chunk?.kanji, chunk?.kana].filter(Boolean).join(" / ")
+}
+
+function conjugationStepLabel(step) {
+	if (typeof step === "string") return step
+	if (step && typeof step === "object") return step.type || step.text || ""
+
+	return ""
+}
+
+function stripEmptyFields(data) {
+	return Object.fromEntries(
+		Object.entries(data).filter(([, value]) => {
+			if (Array.isArray(value)) return value.length > 0
+			if (value && typeof value === "object") return Object.keys(value).length > 0
+
+			return value !== undefined && value !== null && value !== ""
+		}),
+	)
 }
 
 function getSavedChallengeCheckData({ mode, prompt, answer, challengeId, difficulty }) {
@@ -378,125 +385,4 @@ function getSavedChallengeCheckData({ mode, prompt, answer, challengeId, difficu
 		challenge: findGameChallenge({ challengeId, mode, difficulty, prompt }),
 		answerKey: normalizeJapaneseAnswerText(answer),
 	}
-}
-
-function generatedGameFeedback(mode, challenge) {
-	const expectedAnswer = challenge.expectedAnswerFeedbackText || challenge.expectedAnswers[0]
-	const feedbackBuilder = GENERATED_CHECK_FEEDBACK_BY_MODE[mode]
-
-	if (expectedAnswer && feedbackBuilder) return feedbackBuilder(expectedAnswer)
-	if (expectedAnswer) return `Correct sentence: ${expectedAnswer}. Try again.`
-
-	return "Try again."
-}
-
-function buildChallengeAnswerDiff({ answer, challenge }) {
-	const answerKey = normalizeJapaneseAnswerText(answer)
-	const expectedPartSet = selectExpectedPartSetForAnswer(answerKey, challenge)
-	const expectedParts = expectedPartSet.parts
-	const expectedAnswer = (challenge.expectedAnswerParts || []).join(" ")
-
-	if (!expectedParts.length) {
-		return {
-			expectedAnswer,
-			submittedAnswer: answer,
-		}
-	}
-
-	const matchedParts = []
-	let answerCursor = 0
-
-	for (let index = 0; index < expectedParts.length; index += 1) {
-		const expectedPart = expectedParts[index]
-		const expectedPartKey = normalizeJapaneseAnswerText(expectedPart)
-
-		if (expectedPartKey && answerKey.startsWith(expectedPartKey, answerCursor)) {
-			matchedParts.push(expectedPart)
-			answerCursor += expectedPartKey.length
-			continue
-		}
-
-		return {
-			expectedAnswer,
-			submittedAnswer: answer,
-			matchedPrefix: matchedParts.join(" "),
-			expectedChunk: displayExpectedChunk(challenge, index, expectedPart),
-			submittedChunk: submittedChunkBeforeNextExpectedPart({
-				answerKey,
-				answerCursor,
-				remainingExpectedParts: expectedParts.slice(index + 1),
-			}),
-		}
-	}
-
-	const extraText = answerKey.slice(answerCursor)
-	if (extraText) {
-		return {
-			expectedAnswer,
-			submittedAnswer: answer,
-			matchedPrefix: matchedParts.join(" "),
-			expectedChunk: "",
-			submittedChunk: extraText,
-			extraText,
-		}
-	}
-
-	return {
-		expectedAnswer,
-		submittedAnswer: answer,
-		matchedPrefix: matchedParts.join(" "),
-	}
-}
-
-function selectExpectedPartSetForAnswer(answerKey, challenge) {
-	const expectedPartSets = [
-		{ parts: challenge.expectedAnswerParts || [] },
-		{ parts: challenge.expectedAnswerKanaParts || [] },
-	].filter((partSet) => partSet.parts.length > 0)
-
-	return expectedPartSets.reduce(
-		(bestPartSet, partSet) =>
-			countMatchingPrefixParts(answerKey, partSet.parts) >
-			countMatchingPrefixParts(answerKey, bestPartSet.parts)
-				? partSet
-				: bestPartSet,
-		expectedPartSets[0] || { parts: [] },
-	)
-}
-
-function countMatchingPrefixParts(answerKey, expectedParts) {
-	let answerCursor = 0
-	let matchingParts = 0
-
-	for (const expectedPart of expectedParts) {
-		const expectedPartKey = normalizeJapaneseAnswerText(expectedPart)
-		if (!expectedPartKey || !answerKey.startsWith(expectedPartKey, answerCursor)) break
-
-		answerCursor += expectedPartKey.length
-		matchingParts += 1
-	}
-
-	return matchingParts
-}
-
-function displayExpectedChunk(challenge, index, fallbackChunk) {
-	return challenge.expectedAnswerParts?.[index] || fallbackChunk
-}
-
-function submittedChunkBeforeNextExpectedPart({
-	answerKey,
-	answerCursor,
-	remainingExpectedParts,
-}) {
-	const remainingAnswer = answerKey.slice(answerCursor)
-	if (!remainingAnswer) return "(missing)"
-
-	const nextExpectedPartPosition = remainingExpectedParts
-		.map((part) => remainingAnswer.indexOf(normalizeJapaneseAnswerText(part)))
-		.filter((position) => position > -1)
-		.sort((left, right) => left - right)[0]
-
-	if (nextExpectedPartPosition === undefined) return remainingAnswer
-
-	return remainingAnswer.slice(0, nextExpectedPartPosition) || "(missing)"
 }
