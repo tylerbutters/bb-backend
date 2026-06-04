@@ -240,23 +240,45 @@ describe("generateGamePromptContent", () => {
 		}
 
 		for (const difficulty of ["easy", "medium", "hard"]) {
-			for (const randomValue of [FIRST_RANDOM_VALUE, LAST_RANDOM_VALUE]) {
-				const randomNumber = () => randomValue
-				const sentence = stripPromptMetadata(
-					generateSentenceFromFrame({ difficulty, randomNumber }).japaneseTranslation,
-				)
-				const prompt = generateGamePromptContent({
-					mode: "fix sentence",
-					difficulty,
-					randomNumber,
-				})
+			const randomNumber = () => FIRST_RANDOM_VALUE
+			const sentence = stripPromptMetadata(
+				generateSentenceFromFrame({ difficulty, randomNumber }).japaneseTranslation,
+			)
+			const prompt = generateGamePromptContent({
+				mode: "fix sentence",
+				difficulty,
+				randomNumber,
+			})
 
-				assert.equal(
-					countChangedWords(sentence, prompt.japaneseTranslation),
-					expectedMistakesByDifficulty[difficulty],
-				)
-			}
+			assert.equal(
+				countChangedWords(sentence, prompt.japaneseTranslation),
+				expectedMistakesByDifficulty[difficulty],
+			)
 		}
+	})
+
+	it("can combine conjugation, word order, and extra word mistakes", () => {
+		const randomNumber = () => LAST_RANDOM_VALUE
+		const sentence = stripPromptMetadata(
+			generateSentenceFromFrame({ difficulty: "hard", randomNumber }).japaneseTranslation,
+		)
+		const prompt = generateGamePromptContent({
+			mode: "fix sentence",
+			difficulty: "hard",
+			randomNumber,
+		})
+		const promptWithoutExtraWord = prompt.japaneseTranslation.filter(
+			(wordData) => wordData.kanji !== "本",
+		)
+		const sentenceVerb = sentence.find((wordData) => wordData.kanji === "いく")
+		const promptVerb = prompt.japaneseTranslation.find((wordData) => wordData.kanji === "いく")
+
+		assert.equal(prompt.japaneseTranslation.length, sentence.length + 1)
+		assert.notDeepEqual(
+			promptWithoutExtraWord.map((wordData) => wordData.kanji),
+			sentence.map((wordData) => wordData.kanji),
+		)
+		assert.notDeepEqual(promptVerb.conjugation, sentenceVerb.conjugation)
 	})
 
 	it("generates fix sentence prompts with English text and wrong elements", () => {

@@ -32,11 +32,12 @@ const GAME_CHECK_INSTRUCTIONS = {
 	].join(" "),
 	"fix sentence": [
 		"The prompt is an English target meaning.",
-		"The learner was given Japanese sentence elements in normal order with one or more wrong particles or words.",
+		"The learner was given Japanese sentence elements with one or more mistakes.",
 		"The answer is the learner's corrected Japanese sentence.",
-		"This exercise is focused only on fixing the wrong particles or words.",
-		"Mark correct when the answer fixes those focused mistakes and still communicates the target meaning.",
-		"Do not mark incorrect or give feedback about unrelated grammar, style, word order, or optional phrasing unless they prevent identifying the focused fixes.",
+		"Mistakes may include wrong conjugations, wrong particles, wrong words, extra words, or word order problems.",
+		"This exercise is focused on finding and fixing all mistakes in the provided sentence elements.",
+		"Mark correct when the answer fixes those mistakes and still communicates the target meaning.",
+		"Do not mark incorrect or give feedback about optional phrasing differences unless they change the target meaning or leave one of the provided mistakes unfixed.",
 	].join(" "),
 	particles: [
 		"The prompt is an English target meaning for a Japanese sentence with missing particles.",
@@ -72,7 +73,7 @@ const CHECKER_CONTEXT_RULES = {
 		targetSkill: "fix-mistake",
 		strictness: "flexible",
 		instruction:
-			"If checkerContext.referenceAnswers is provided, use them as example corrections, not exhaustive answers. Accept other natural word choices when they fix the focused mistake and preserve the target meaning.",
+			"If checkerContext.referenceAnswers is provided, use them as example corrections, not exhaustive answers. Accept other natural answers when they fix all provided conjugation, particle, word, extra-word, and word-order mistakes while preserving the target meaning.",
 	},
 	particles: {
 		targetSkill: "particles",

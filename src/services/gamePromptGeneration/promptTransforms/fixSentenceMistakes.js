@@ -1,11 +1,19 @@
 import { buildWordChunk } from "../promptData/wordChunks.js"
 import { pick } from "../sentenceFrames/frameHelpers.js"
+import { scrambleSentenceChunks } from "./reorder.js"
 
 const MISTAKE_COUNT_BY_DIFFICULTY = {
 	easy: 1,
 	medium: 2,
 	hard: 3,
 }
+
+const EXTRA_WORDS = [
+	{ key: "book", particle: "を" },
+	{ key: "school", particle: "に" },
+	{ key: "tea", particle: "を" },
+	{ key: "today", particle: null },
+]
 
 export function buildSentenceWithMistakes(sentenceChunks, difficulty, randomNumber) {
 	const selectedMistakes = selectFixSentenceMistakes(sentenceChunks, difficulty, randomNumber)
@@ -14,15 +22,23 @@ export function buildSentenceWithMistakes(sentenceChunks, difficulty, randomNumb
 	}
 
 	const mistakesByChunkIndex = new Map(
-		selectedMistakes.map((mistake) => [mistake.index, mistake]),
+		selectedMistakes
+			.filter((mistake) => mistake.kind === "chunk")
+			.map((mistake) => [mistake.index, mistake]),
 	)
+	const sentenceMistakes = selectedMistakes.filter((mistake) => mistake.kind === "sentence")
 
-	return sentenceChunks.map((wordData, index) => {
+	const chunksWithWordMistakes = sentenceChunks.map((wordData, index) => {
 		const selectedMistake = mistakesByChunkIndex.get(index)
 		if (!selectedMistake) return { ...wordData }
 
-		return selectedMistake.apply(wordData)
+		return selectedMistake.applyChunk(wordData)
 	})
+
+	return sentenceMistakes.reduce(
+		(currentChunks, mistake) => mistake.applySentence(currentChunks),
+		chunksWithWordMistakes,
+	)
 }
 
 function selectFixSentenceMistakes(sentenceChunks, difficulty, randomNumber) {
@@ -35,7 +51,7 @@ function selectFixSentenceMistakes(sentenceChunks, difficulty, randomNumber) {
 
 		selectedMistakes.push(selectedMistake)
 		availableMistakes = availableMistakes.filter(
-			(mistake) => mistake.index !== selectedMistake.index,
+			(mistake) => mistake.conflictKey !== selectedMistake.conflictKey,
 		)
 	}
 
@@ -43,8 +59,7 @@ function selectFixSentenceMistakes(sentenceChunks, difficulty, randomNumber) {
 }
 
 function buildFixSentenceMistakeCandidates(sentenceChunks, difficulty) {
-	// Easy fix-sentence prompts only alter particles. Medium and hard prompts may also
-	// swap vocabulary items while preserving each chunk's original grammatical role.
+	const allowedTypes = getMistakeTypesForDifficulty(difficulty)
 	const particleCandidates = sentenceChunks
 		.map((wordData, index) => ({ wordData, index }))
 		.filter(({ wordData }) => wordData.particle && getMistakeParticleForRole(wordData))
@@ -52,29 +67,99 @@ function buildFixSentenceMistakeCandidates(sentenceChunks, difficulty) {
 			(a, b) => getMistakeRolePriority(a.wordData.role) - getMistakeRolePriority(b.wordData.role),
 		)
 		.map(({ wordData, index }) => ({
+			kind: "chunk",
+			type: "particle",
+			conflictKey: `chunk:${index}`,
 			index,
-			apply: () => ({
+			applyChunk: () => ({
 				...wordData,
 				particle: getMistakeParticleForRole(wordData),
 			}),
 		}))
-
-	if (difficulty === "easy") return particleCandidates
+		.filter((mistake) => allowedTypes.has(mistake.type))
 
 	const wordCandidates = sentenceChunks
 		.map((wordData, index) => ({ wordData, index }))
 		.filter(({ wordData }) => getMistakeVocabularyKey(wordData))
 		.map(({ wordData, index }) => ({
+			kind: "chunk",
+			type: "word",
+			conflictKey: `chunk:${index}`,
 			index,
-			apply: () => ({
+			applyChunk: () => ({
 				...buildWordChunk(getMistakeVocabularyKey(wordData), wordData.particle),
 				key: getMistakeVocabularyKey(wordData),
 				role: wordData.role,
 				...(wordData.conjugation ? { conjugation: wordData.conjugation } : {}),
 			}),
 		}))
+		.filter((mistake) => allowedTypes.has(mistake.type))
 
-	return [...particleCandidates, ...wordCandidates]
+	const conjugationCandidates = sentenceChunks
+		.map((wordData, index) => ({ wordData, index }))
+		.filter(({ wordData }) => getMistakeConjugation(wordData))
+		.map(({ wordData, index }) => ({
+			kind: "chunk",
+			type: "conjugation",
+			conflictKey: `chunk:${index}`,
+			index,
+			applyChunk: () => ({
+				...wordData,
+				conjugation: getMistakeConjugation(wordData),
+			}),
+		}))
+		.filter((mistake) => allowedTypes.has(mistake.type))
+
+	return [
+		...particleCandidates,
+		...wordCandidates,
+		...conjugationCandidates,
+		...buildSentenceLevelMistakeCandidates(sentenceChunks).filter((mistake) =>
+			allowedTypes.has(mistake.type),
+		),
+	]
+}
+
+function getMistakeTypesForDifficulty(difficulty) {
+	const typesByDifficulty = {
+		easy: new Set(["particle", "word", "conjugation", "word-order"]),
+		medium: new Set(["particle", "word", "conjugation", "word-order", "extra-word"]),
+		hard: new Set(["particle", "word", "conjugation", "word-order", "extra-word"]),
+	}
+
+	return typesByDifficulty[difficulty] || typesByDifficulty.easy
+}
+
+function buildSentenceLevelMistakeCandidates(sentenceChunks) {
+	const candidates = []
+
+	if (sentenceChunks.length > 2) {
+		candidates.push({
+			kind: "sentence",
+			type: "word-order",
+			conflictKey: "sentence:word-order",
+			applySentence: scrambleSentenceChunks,
+		})
+	}
+
+	const extraWord = getExtraWordChunk(sentenceChunks)
+	if (extraWord) {
+		candidates.push({
+			kind: "sentence",
+			type: "extra-word",
+			conflictKey: "sentence:extra-word",
+			applySentence: (chunks) => {
+				const insertionIndex = Math.max(chunks.length - 1, 0)
+				return [
+					...chunks.slice(0, insertionIndex),
+					extraWord,
+					...chunks.slice(insertionIndex),
+				]
+			},
+		})
+	}
+
+	return candidates
 }
 
 function getMistakeRolePriority(role) {
@@ -170,4 +255,50 @@ function getMistakeVocabularyKey(wordData) {
 	}
 
 	return wrongWordsByKey[wordData.key]
+}
+
+function getMistakeConjugation(wordData) {
+	const conjugation = Array.isArray(wordData.conjugation) ? wordData.conjugation : []
+	if (conjugation.length === 0) return null
+
+	const replacementIndex = conjugation.findIndex((step) =>
+		getMistakeConjugationStep(step),
+	)
+	if (replacementIndex === -1) return null
+
+	return conjugation.map((step, index) =>
+		index === replacementIndex ? getMistakeConjugationStep(step) : step,
+	)
+}
+
+function getMistakeConjugationStep(step) {
+	const type = typeof step === "string" ? step : step?.type || step?.text || ""
+	const wrongTypeByType = {
+		causative: "passive",
+		negative: "past",
+		passive: "causative",
+		past: "negative",
+		potential: "passive",
+		te: "past",
+		want: "negative",
+	}
+	const wrongType = wrongTypeByType[type]
+	if (!wrongType) return null
+
+	if (typeof step === "string") return wrongType
+
+	const { text, ...stepWithoutText } = step
+	return { ...stepWithoutText, type: wrongType }
+}
+
+function getExtraWordChunk(sentenceChunks) {
+	const existingKeys = new Set(sentenceChunks.map((wordData) => wordData.key))
+	const extraWord = EXTRA_WORDS.find((wordData) => !existingKeys.has(wordData.key))
+	if (!extraWord) return null
+
+	return {
+		...buildWordChunk(extraWord.key, extraWord.particle),
+		key: extraWord.key,
+		role: "extra",
+	}
 }

@@ -171,8 +171,8 @@ describe("getGameCheckInstructions", () => {
 				ignoredIssue: /particles/,
 			},
 			"fix sentence": {
-				focus: /focused only on fixing the wrong particles or words/,
-				ignoredIssue: /unrelated grammar/,
+				focus: /focused on finding and fixing all mistakes/,
+				ignoredIssue: /optional phrasing differences/,
 			},
 			particles: {
 				focus: /focused only on particle choice/,
