@@ -79,7 +79,7 @@ function createQuota({ plan, used, resetsAt }) {
 	const freeDailyChallengeLimit = getFreeDailyChallengeLimit()
 	const remaining = isPremium ? null : Math.max(freeDailyChallengeLimit - normalizedUsed, 0)
 	const limit = isPremium ? null : freeDailyChallengeLimit
-	const canPlay = isPremium || remaining > 0
+	const canPlay = isPremium || (remaining ?? 0) > 0
 
 	return {
 		plan: normalizedPlan,
@@ -102,7 +102,7 @@ function createStats({
 	totalGames = 0,
 	correct = 0,
 	incorrect = 0,
-} = {}) {
+}: any = {}) {
 	return {
 		...(mode ? { mode } : {}),
 		...(label ? { label } : {}),
@@ -386,8 +386,8 @@ export async function getUserGameStats(
 }
 
 function createHistoryWhereClause({ mode, difficulty, visibility, now }) {
-	const params = []
-	const conditions = []
+	const params: any[] = []
+	const conditions: string[] = []
 
 	function addParam(value) {
 		params.push(value)

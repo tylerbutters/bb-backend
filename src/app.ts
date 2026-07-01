@@ -1,4 +1,5 @@
 import express from "express"
+import type { NextFunction, Request, Response } from "express"
 import cors from "cors"
 import helmet from "helmet"
 import { HttpError, errorHandler } from "./errors.js"
@@ -25,7 +26,7 @@ if (process.env.TRUST_PROXY) {
 app.disable("x-powered-by")
 app.use(requestLogger)
 
-function isLocalDevelopmentOrigin(origin) {
+function isLocalDevelopmentOrigin(origin: string) {
 	if (process.env.NODE_ENV === "production") return false
 
 	try {
@@ -36,11 +37,11 @@ function isLocalDevelopmentOrigin(origin) {
 	}
 }
 
-function isAllowedOrigin(origin) {
+function isAllowedOrigin(origin?: string) {
 	return !origin || allowedOrigins.includes(origin) || isLocalDevelopmentOrigin(origin)
 }
 
-function requireTrustedOrigin(req, res, next) {
+function requireTrustedOrigin(req: Request, res: Response, next: NextFunction) {
 	if (!stateChangingMethods.has(req.method)) {
 		next()
 		return

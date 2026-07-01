@@ -92,7 +92,7 @@ export function createSessionService({
 		)
 	}
 
-	async function revokeUserSessions(userId, { exceptToken } = {}) {
+	async function revokeUserSessions(userId, { exceptToken }: { exceptToken?: string } = {}) {
 		const exceptTokenHash = exceptToken ? hashSessionToken(exceptToken) : null
 
 		await query(
@@ -129,6 +129,6 @@ export function revokeSessionToken(token) {
 	return sessionService.revokeSessionToken(token)
 }
 
-export function revokeUserSessions(userId, options) {
+export function revokeUserSessions(userId, options = {}) {
 	return sessionService.revokeUserSessions(userId, options)
 }

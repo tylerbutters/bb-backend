@@ -1,3 +1,5 @@
+import type { RequestHandler } from "express"
+import type { Schema } from "joi"
 import { createErrorResponse } from "../errors.js"
 
 const validationOptions = {
@@ -5,7 +7,9 @@ const validationOptions = {
 	stripUnknown: false,
 }
 
-function validate(source, schema) {
+type ValidatedRequestSource = "body" | "params" | "query"
+
+function validate(source: ValidatedRequestSource, schema: Schema): RequestHandler {
 	return (req, res, next) => {
 		const { error, value } = schema.validate(req[source], validationOptions)
 
@@ -31,6 +35,6 @@ function validate(source, schema) {
 	}
 }
 
-export const validateBody = (schema) => validate("body", schema)
-export const validateParams = (schema) => validate("params", schema)
-export const validateQuery = (schema) => validate("query", schema)
+export const validateBody = (schema: Schema) => validate("body", schema)
+export const validateParams = (schema: Schema) => validate("params", schema)
+export const validateQuery = (schema: Schema) => validate("query", schema)

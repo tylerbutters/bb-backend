@@ -154,7 +154,7 @@ function pickSubjectCompanionObjectVerbParts(
 
 function pickAdverbObjectVerbParts(
 	{ pickVocabularyKey, pickOne },
-	{ fixedTense } = {},
+	{ fixedTense }: { fixedTense?: string } = {},
 ) {
 	const subject = pickVocabularyKey(SUBJECT_KEYS, "subject")
 	const adverb = pickVocabularyKey(ADVERB_KEYS, "adverb")

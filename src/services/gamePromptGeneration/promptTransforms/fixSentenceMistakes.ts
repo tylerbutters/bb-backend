@@ -43,7 +43,7 @@ export function buildSentenceWithMistakes(sentenceChunks, difficulty, randomNumb
 
 function selectFixSentenceMistakes(sentenceChunks, difficulty, randomNumber) {
 	const mistakeCount = MISTAKE_COUNT_BY_DIFFICULTY[difficulty] || MISTAKE_COUNT_BY_DIFFICULTY.easy
-	const selectedMistakes = []
+	const selectedMistakes: any[] = []
 	let availableMistakes = buildFixSentenceMistakeCandidates(sentenceChunks, difficulty)
 
 	while (selectedMistakes.length < mistakeCount && availableMistakes.length > 0) {
@@ -131,7 +131,7 @@ function getMistakeTypesForDifficulty(difficulty) {
 }
 
 function buildSentenceLevelMistakeCandidates(sentenceChunks) {
-	const candidates = []
+	const candidates: any[] = []
 
 	if (sentenceChunks.length > 2) {
 		candidates.push({

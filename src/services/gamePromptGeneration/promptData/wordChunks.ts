@@ -1,6 +1,6 @@
 import { getPromptVocabularyEntry } from "./promptVocabulary.js"
 
-export function buildWordChunk(key, particle, data = {}) {
+export function buildWordChunk(key: string, particle: string | null = null, data: any = {}) {
 	const baseWord = getPromptVocabularyEntry(key)
 
 	return {
@@ -11,6 +11,6 @@ export function buildWordChunk(key, particle, data = {}) {
 	}
 }
 
-export function buildConjugatedWordChunk(key, particle, form) {
+export function buildConjugatedWordChunk(key: string, particle: string | null, form: any) {
 	return buildWordChunk(key, particle, { conjugation: form })
 }

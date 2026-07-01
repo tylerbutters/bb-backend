@@ -22,7 +22,7 @@ function createInvalidResetCodeError() {
 	})
 }
 
-function isExpired(expiresAt, now) {
+function isExpired(expiresAt: Date | string, now: () => Date) {
 	return new Date(expiresAt).getTime() <= now().getTime()
 }
 
@@ -35,7 +35,7 @@ export function createPasswordResetService({
 	revokeSessions = revokeUserSessions,
 	now = () => new Date(),
 } = {}) {
-	async function findUserByEmail(email) {
+		async function findUserByEmail(email: string) {
 		const result = await query(
 			`
 			SELECT id, email
@@ -48,7 +48,7 @@ export function createPasswordResetService({
 		return result.rows[0] || null
 	}
 
-	async function requestPasswordReset({ email }) {
+		async function requestPasswordReset({ email }: { email: string }) {
 		const user = await findUserByEmail(email)
 
 		if (!user) {
@@ -80,7 +80,7 @@ export function createPasswordResetService({
 		return { message: PASSWORD_RESET_REQUEST_MESSAGE }
 	}
 
-	async function getLatestResetCode(userId) {
+		async function getLatestResetCode(userId: number) {
 		const result = await query(
 			`
 			SELECT id,
@@ -99,7 +99,15 @@ export function createPasswordResetService({
 		return result.rows[0] || null
 	}
 
-	async function confirmPasswordReset({ email, code, password }) {
+		async function confirmPasswordReset({
+			email,
+			code,
+			password,
+		}: {
+			email: string
+			code: string
+			password: string
+		}) {
 		const user = await findUserByEmail(email)
 		if (!user) throw createInvalidResetCodeError()
 
@@ -158,10 +166,10 @@ export function createPasswordResetService({
 
 const passwordResetService = createPasswordResetService()
 
-export function requestPasswordReset(data) {
+export function requestPasswordReset(data: any) {
 	return passwordResetService.requestPasswordReset(data)
 }
 
-export function confirmPasswordReset(data) {
+export function confirmPasswordReset(data: any) {
 	return passwordResetService.confirmPasswordReset(data)
 }

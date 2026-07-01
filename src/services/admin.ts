@@ -19,7 +19,7 @@ export async function listAdminUsers(
 	const boundedLimit = Math.min(Math.max(Number(limit) || 25, 1), 100)
 	const boundedOffset = Math.max(Number(offset) || 0, 0)
 	const trimmedQuery = searchQuery.trim()
-	const params = []
+	const params: any[] = []
 	let whereClause = ""
 
 	if (trimmedQuery) {
@@ -54,7 +54,7 @@ export async function listAdminUsers(
 	}
 }
 
-export async function getAdminUser(userId, { query = db.query.bind(db) } = {}) {
+export async function getAdminUser(userId: number | string, { query = db.query.bind(db) } = {}) {
 	const result = await query(
 		`
 		SELECT ${adminUserFields}

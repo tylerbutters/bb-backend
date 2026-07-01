@@ -1,7 +1,14 @@
 import { rateLimit } from "express-rate-limit"
 import { createErrorResponse } from "../errors.js"
 
-function createLimiter({ windowMs, limit, message, code }) {
+interface RateLimiterOptions {
+	windowMs: number
+	limit: number
+	message: string
+	code: string
+}
+
+function createLimiter({ windowMs, limit, message, code }: RateLimiterOptions) {
 	return rateLimit({
 		windowMs,
 		limit,

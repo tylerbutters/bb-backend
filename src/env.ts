@@ -3,7 +3,7 @@ import path from "node:path"
 
 const envPath = path.join(process.cwd(), ".env")
 
-function parseEnvValue(value) {
+function parseEnvValue(value: string) {
 	const trimmed = value.trim()
 	const quote = trimmed[0]
 

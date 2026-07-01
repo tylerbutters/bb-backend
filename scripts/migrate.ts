@@ -1,10 +1,8 @@
 import { readdir, readFile } from "node:fs/promises"
 import path from "node:path"
-import { fileURLToPath } from "node:url"
 import { db } from "../src/db.js"
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url))
-const migrationsDir = path.join(__dirname, "..", "migrations")
+const migrationsDir = path.resolve("migrations")
 
 async function migrate() {
 	await db.query(`

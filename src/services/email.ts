@@ -12,7 +12,7 @@ const defaultZohoMailApiUrl = "https://mail.zoho.com.au"
 const defaultZohoTimeoutMs = 10_000
 const signupNotificationRecipientAddress = "support@bunshobuilder.com"
 
-function envValue(key) {
+function envValue(key: string) {
 	return process.env[key]?.trim()
 }
 
@@ -40,14 +40,14 @@ function getSuggestionRecipientAddress() {
 	return envValue("SUGGESTIONS_TO_ADDRESS") || envValue("ZOHO_FROM_ADDRESS")
 }
 
-function createZohoConfigError({ purpose, code }) {
+function createZohoConfigError({ purpose, code }: { purpose: string; code: string }) {
 	return new HttpError(500, `${purpose} email is not configured.`, {
 		code,
 		logMessage: `Zoho ${purpose.toLowerCase()} email is not configured. Missing env vars: ${getMissingZohoConfigKeys().join(", ")}`,
 	})
 }
 
-function getZohoErrorMessage(data) {
+function getZohoErrorMessage(data: any) {
 	if (!data || typeof data !== "object") return ""
 
 	return [
@@ -62,7 +62,12 @@ function getZohoErrorMessage(data) {
 		.join(" ")
 }
 
-function createZohoResponseError(operation, response, data, { purpose, code }) {
+function createZohoResponseError(
+	operation: string,
+	response: Response,
+	data: any,
+	{ purpose, code }: { purpose: string; code: string },
+) {
 	const zohoMessage = getZohoErrorMessage(data)
 	const responseDetails = [response.status, response.statusText, zohoMessage]
 		.filter(Boolean)
@@ -74,7 +79,11 @@ function createZohoResponseError(operation, response, data, { purpose, code }) {
 	})
 }
 
-function createZohoNetworkError(operation, error, { purpose, code }) {
+function createZohoNetworkError(
+	operation: string,
+	error: unknown,
+	{ purpose, code }: { purpose: string; code: string },
+) {
 	return new HttpError(502, `${purpose} email could not be sent.`, {
 		code,
 		cause: error,
@@ -82,7 +91,7 @@ function createZohoNetworkError(operation, error, { purpose, code }) {
 	})
 }
 
-async function fetchWithTimeout(url, options = {}) {
+async function fetchWithTimeout(url: string, options: RequestInit = {}) {
 	const controller = new AbortController()
 	const timer = setTimeout(() => controller.abort(), getZohoTimeoutMs())
 
@@ -96,7 +105,7 @@ async function fetchWithTimeout(url, options = {}) {
 	}
 }
 
-async function readResponseData(response) {
+async function readResponseData(response: Response) {
 	try {
 		return await response.json()
 	} catch {
@@ -104,11 +113,11 @@ async function readResponseData(response) {
 	}
 }
 
-async function refreshZohoAccessToken(emailContext) {
+async function refreshZohoAccessToken(emailContext: { purpose: string; code: string }) {
 	const params = new URLSearchParams({
-		refresh_token: envValue("ZOHO_REFRESH_TOKEN"),
-		client_id: envValue("ZOHO_CLIENT_ID"),
-		client_secret: envValue("ZOHO_CLIENT_SECRET"),
+		refresh_token: envValue("ZOHO_REFRESH_TOKEN") || "",
+		client_id: envValue("ZOHO_CLIENT_ID") || "",
+		client_secret: envValue("ZOHO_CLIENT_SECRET") || "",
 		grant_type: "refresh_token",
 	})
 	const tokenUrl = `${getZohoAccountsUrl()}/oauth/v2/token`
@@ -137,9 +146,21 @@ async function refreshZohoAccessToken(emailContext) {
 	return data.access_token
 }
 
-async function sendZohoMail({ toAddress, subject, content, emailContext, operation }) {
+async function sendZohoMail({
+	toAddress,
+	subject,
+	content,
+	emailContext,
+	operation,
+}: {
+	toAddress: string
+	subject: string
+	content: string
+	emailContext: { purpose: string; code: string }
+	operation: string
+}) {
 	const accessToken = await refreshZohoAccessToken(emailContext)
-	const accountId = encodeURIComponent(envValue("ZOHO_ACCOUNT_ID"))
+	const accountId = encodeURIComponent(envValue("ZOHO_ACCOUNT_ID") || "")
 	const sendUrl = `${getZohoMailApiUrl()}/api/accounts/${accountId}/messages`
 
 	let response
@@ -173,7 +194,7 @@ async function sendZohoMail({ toAddress, subject, content, emailContext, operati
 	}
 }
 
-export async function sendPasswordResetCode({ email, code }) {
+export async function sendPasswordResetCode({ email, code }: { email: string; code: string }) {
 	// if (process.env.NODE_ENV === "development") return
 	const emailContext = {
 		purpose: "Password reset",
@@ -209,7 +230,7 @@ export async function sendPasswordResetCode({ email, code }) {
 	})
 }
 
-export async function sendSignupConfirmationCode({ email, code }) {
+export async function sendSignupConfirmationCode({ email, code }: { email: string; code: string }) {
 	const emailContext = {
 		purpose: "Signup confirmation",
 		code: "SIGNUP_CONFIRMATION_EMAIL_SEND_FAILED",
@@ -244,7 +265,7 @@ export async function sendSignupConfirmationCode({ email, code }) {
 	})
 }
 
-export async function sendSignupNotificationEmail({ user }) {
+export async function sendSignupNotificationEmail({ user }: { user: any }) {
 	const emailContext = {
 		purpose: "Signup notification",
 		code: "SIGNUP_NOTIFICATION_EMAIL_SEND_FAILED",
@@ -280,7 +301,15 @@ export async function sendSignupNotificationEmail({ user }) {
 	})
 }
 
-export async function sendEmailChangeConfirmationEmail({ currentEmail, newEmail, token }) {
+export async function sendEmailChangeConfirmationEmail({
+	currentEmail,
+	newEmail,
+	token,
+}: {
+	currentEmail: string
+	newEmail: string
+	token: string
+}) {
 	const emailContext = {
 		purpose: "Email change confirmation",
 		code: "EMAIL_CHANGE_CONFIRMATION_EMAIL_SEND_FAILED",
@@ -317,7 +346,7 @@ export async function sendEmailChangeConfirmationEmail({ currentEmail, newEmail,
 	})
 }
 
-export async function sendSuggestionEmail({ suggestion }) {
+export async function sendSuggestionEmail({ suggestion }: { suggestion: string }) {
 	const emailContext = {
 		purpose: "Suggestion",
 		code: "SUGGESTION_EMAIL_SEND_FAILED",
@@ -338,7 +367,7 @@ export async function sendSuggestionEmail({ suggestion }) {
 	}
 
 	await sendZohoMail({
-		toAddress: getSuggestionRecipientAddress(),
+			toAddress: getSuggestionRecipientAddress() || "",
 		subject: "New Bunsho Builder suggestion",
 		content: ["New Bunsho Builder suggestion:", "", suggestion].join("\n"),
 		emailContext,

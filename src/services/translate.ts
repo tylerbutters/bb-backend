@@ -3,13 +3,16 @@ import { HttpError } from "../errors.js"
 const GOOGLE_TRANSLATE_URL = "https://translate.googleapis.com/translate_a/single"
 const TRANSLATION_UNAVAILABLE_MESSAGE = "Translation service is unavailable right now."
 
-function providerStatusToHttpStatus(status) {
+function providerStatusToHttpStatus(status: number) {
 	if (status === 408 || status === 504) return 504
 	if (status === 429 || status >= 500) return 503
 	return 502
 }
 
-function createTranslationProviderError(message, { status = 503, cause, logMessage } = {}) {
+function createTranslationProviderError(
+	message: string,
+	{ status = 503, cause, logMessage }: { status?: number; cause?: unknown; logMessage?: string } = {},
+) {
 	return new HttpError(status, message, {
 		code: "TRANSLATION_PROVIDER_ERROR",
 		cause,
@@ -17,7 +20,11 @@ function createTranslationProviderError(message, { status = 503, cause, logMessa
 	})
 }
 
-export async function translateJapanese(text, fetchImpl = fetch) {
+function getErrorMessage(error: unknown) {
+	return error instanceof Error ? error.message : String(error)
+}
+
+export async function translateJapanese(text: string, fetchImpl = fetch) {
 	const normalizedText = String(text || "").trim()
 	if (!normalizedText) return ""
 
@@ -33,9 +40,9 @@ export async function translateJapanese(text, fetchImpl = fetch) {
 		response = await fetchImpl(url)
 	} catch (error) {
 		throw createTranslationProviderError(TRANSLATION_UNAVAILABLE_MESSAGE, {
-			status: 503,
-			cause: error,
-			logMessage: `Translation provider request failed: ${error.message}`,
+				status: 503,
+				cause: error,
+				logMessage: `Translation provider request failed: ${getErrorMessage(error)}`,
 		})
 	}
 
@@ -51,9 +58,9 @@ export async function translateJapanese(text, fetchImpl = fetch) {
 		data = await response.json()
 	} catch (error) {
 		throw createTranslationProviderError("Translation service returned an unreadable response.", {
-			status: 502,
-			cause: error,
-			logMessage: `Translation provider returned invalid JSON: ${error.message}`,
+				status: 502,
+				cause: error,
+				logMessage: `Translation provider returned invalid JSON: ${getErrorMessage(error)}`,
 		})
 	}
 
@@ -69,7 +76,7 @@ export async function translateJapanese(text, fetchImpl = fetch) {
 	return translation
 }
 
-export function parseGoogleTranslation(data) {
+export function parseGoogleTranslation(data: any) {
 	if (!Array.isArray(data?.[0])) return ""
 
 	return data[0]

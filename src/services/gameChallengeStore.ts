@@ -1,7 +1,7 @@
 const CHALLENGE_TTL_MS = 60 * 60 * 1000
 const MAX_CHALLENGES = 1000
 
-const gameChallengeStore = new Map()
+const gameChallengeStore = new Map<string, any>()
 
 export function saveGameChallenge({
 	challengeId,
@@ -9,7 +9,7 @@ export function saveGameChallenge({
 	difficulty,
 	prompt,
 	checkerContext = null,
-}) {
+}: any) {
 	if (!challengeId) return null
 
 	cleanupExpiredChallenges()
@@ -30,7 +30,7 @@ export function saveGameChallenge({
 	return challenge
 }
 
-export function findGameChallenge({ challengeId, mode, difficulty, prompt }) {
+export function findGameChallenge({ challengeId, mode, difficulty, prompt }: any) {
 	if (!challengeId) return null
 
 	const challenge = gameChallengeStore.get(challengeId)
@@ -48,14 +48,14 @@ export function findGameChallenge({ challengeId, mode, difficulty, prompt }) {
 	return challenge
 }
 
-export function getCachedGameChallengeResult(challenge, answerKey) {
+export function getCachedGameChallengeResult(challenge: any, answerKey: string) {
 	const cachedResult = challenge?.checkResultsByAnswer?.get(answerKey)
 	if (!cachedResult) return null
 
 	return { ...cachedResult }
 }
 
-export function cacheGameChallengeResult(challenge, answerKey, result) {
+export function cacheGameChallengeResult(challenge: any, answerKey: string, result: any) {
 	challenge?.checkResultsByAnswer?.set(answerKey, { ...result })
 }
 
@@ -76,10 +76,12 @@ function cleanupExpiredChallenges() {
 function trimOldestChallenges() {
 	while (gameChallengeStore.size > MAX_CHALLENGES) {
 		const oldestChallengeId = gameChallengeStore.keys().next().value
+		if (!oldestChallengeId) return
+
 		gameChallengeStore.delete(oldestChallengeId)
 	}
 }
 
-function normalizePrompt(prompt) {
+function normalizePrompt(prompt: unknown) {
 	return String(prompt || "").trim()
 }

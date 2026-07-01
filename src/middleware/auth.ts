@@ -1,3 +1,4 @@
+import type { CookieOptions, NextFunction, Request, Response } from "express"
 import { HttpError, asyncHandler } from "../errors.js"
 import {
 	SESSION_COOKIE_NAME,
@@ -8,9 +9,11 @@ import {
 import { applyAdminEmailBootstrap } from "../services/users.js"
 
 const SESSION_MAX_AGE_MS = SESSION_TTL_DAYS * 24 * 60 * 60 * 1000
-const VALID_SESSION_COOKIE_SAME_SITE_VALUES = new Set(["lax", "strict", "none"])
+type SessionCookieSameSite = "lax" | "strict" | "none"
 
-function decodeCookieValue(value) {
+const VALID_SESSION_COOKIE_SAME_SITE_VALUES = new Set<SessionCookieSameSite>(["lax", "strict", "none"])
+
+function decodeCookieValue(value: string) {
 	try {
 		return decodeURIComponent(value)
 	} catch {
@@ -18,7 +21,7 @@ function decodeCookieValue(value) {
 	}
 }
 
-function parseCookies(cookieHeader = "") {
+function parseCookies(cookieHeader = ""): Record<string, string> {
 	return Object.fromEntries(
 		cookieHeader
 			.split(";")
@@ -36,24 +39,25 @@ function parseCookies(cookieHeader = "") {
 	)
 }
 
-export function getSessionToken(req) {
+export function getSessionToken(req: Request) {
 	return parseCookies(req.headers.cookie)[SESSION_COOKIE_NAME] || null
 }
 
-function getDefaultSessionCookieSameSite() {
+function getDefaultSessionCookieSameSite(): SessionCookieSameSite {
 	return process.env.NODE_ENV === "production" ? "none" : "lax"
 }
 
-function getSessionCookieSameSite() {
+function getSessionCookieSameSite(): SessionCookieSameSite {
 	const configuredSameSite = process.env.SESSION_COOKIE_SAME_SITE?.trim().toLowerCase()
 	if (!configuredSameSite) return getDefaultSessionCookieSameSite()
 
-	return VALID_SESSION_COOKIE_SAME_SITE_VALUES.has(configuredSameSite)
-		? configuredSameSite
+	const sameSite = configuredSameSite as SessionCookieSameSite
+	return VALID_SESSION_COOKIE_SAME_SITE_VALUES.has(sameSite)
+		? sameSite
 		: getDefaultSessionCookieSameSite()
 }
 
-export function sessionCookieOptions(overrides = {}) {
+export function sessionCookieOptions(overrides: CookieOptions = {}): CookieOptions {
 	const sameSite = getSessionCookieSameSite()
 
 	return {
@@ -66,11 +70,11 @@ export function sessionCookieOptions(overrides = {}) {
 	}
 }
 
-export function setSessionCookie(res, token) {
+export function setSessionCookie(res: Response, token: string) {
 	res.cookie(SESSION_COOKIE_NAME, token, sessionCookieOptions())
 }
 
-export function clearSessionCookie(res) {
+export function clearSessionCookie(res: Response) {
 	res.clearCookie(
 		SESSION_COOKIE_NAME,
 		sessionCookieOptions({
@@ -111,7 +115,7 @@ export const requireAuth = asyncHandler(async (req, res, next) => {
 	next()
 })
 
-export function requireAdmin(req, res, next) {
+export function requireAdmin(req: Request, res: Response, next: NextFunction) {
 	if (!req.currentUser) {
 		next(createUnauthenticatedError())
 		return
@@ -125,7 +129,7 @@ export function requireAdmin(req, res, next) {
 	next()
 }
 
-export function requireCurrentUserParam(req, res, next) {
+export function requireCurrentUserParam(req: Request, res: Response, next: NextFunction) {
 	const requestedUserId = req.validated?.params?.user_id ?? req.params.user_id
 
 	if (String(req.currentUser?.id) !== String(requestedUserId)) {

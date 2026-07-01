@@ -88,7 +88,7 @@ export const EASY_SENTENCE_FRAMES = [
 
 function pickSubjectObjectVerbParts(
 	{ pickVocabularyKey, pickOne },
-	{ fixedTense } = {},
+	{ fixedTense }: { fixedTense?: string } = {},
 ) {
 	const subject = pickVocabularyKey(SUBJECT_KEYS, "subject")
 	const action = pickOne(SIMPLE_ACTIONS)
@@ -100,7 +100,7 @@ function pickSubjectObjectVerbParts(
 
 function pickSubjectDestinationVerbParts(
 	{ pickVocabularyKey, pickOne },
-	{ fixedTense } = {},
+	{ fixedTense }: { fixedTense?: string } = {},
 ) {
 	const subject = pickVocabularyKey(SUBJECT_KEYS, "subject")
 	const destination = pickVocabularyKey(DESTINATION_KEYS, "destination")

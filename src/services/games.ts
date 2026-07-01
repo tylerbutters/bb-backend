@@ -138,7 +138,11 @@ function normalizeJapaneseTranslationWords(words) {
 
 	return words
 		.map((word) => {
-			const normalizedWord = {
+			const normalizedWord: {
+				kanji: string
+				kana: string
+				particle?: string
+			} = {
 				kanji: String(word?.kanji || "").trim(),
 				kana: String(word?.kana || "").trim(),
 			}
@@ -285,6 +289,7 @@ export async function checkSandboxSentence(
 		prompt: "Evaluate the learner's standalone Japanese sentence.",
 		answer,
 		checkInstructions: SANDBOX_CHECK_INSTRUCTIONS,
+		checkerContext: null,
 	})
 }
 

@@ -128,7 +128,7 @@ export async function updateUser(
 	{ email, currentPassword, password },
 	{ query = db.query.bind(db), hashValue = hashPassword, verifyValue = verifyPassword } = {},
 ) {
-	let passwordHash = null
+	let passwordHash: string | null = null
 
 	if (password) {
 		const currentUserResult = await query(

@@ -109,5 +109,6 @@ export async function checkJapaneseTranslation({ englishSentence, japaneseSenten
 			"Compare the English sentence with the learner's Japanese sentence.",
 			"Mark correct when the Japanese naturally communicates the same meaning, even if wording differs.",
 		].join(" "),
+		checkerContext: null,
 	})
 }
