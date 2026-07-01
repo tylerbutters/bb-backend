@@ -103,6 +103,11 @@ function createAdminForbiddenError() {
 
 export const requireAuth = asyncHandler(async (req, res, next) => {
 	const token = getSessionToken(req)
+	if (!token) {
+		clearSessionCookie(res)
+		throw createUnauthenticatedError()
+	}
+
 	const session = await getSessionByToken(token)
 
 	if (!session) {
@@ -110,7 +115,8 @@ export const requireAuth = asyncHandler(async (req, res, next) => {
 		throw createUnauthenticatedError()
 	}
 
-	req.currentUser = await applyAdminEmailBootstrap(session.user)
+	const currentUser = await applyAdminEmailBootstrap(session.user)
+	req.currentUser = currentUser
 	req.sessionToken = token
 	next()
 })
@@ -143,7 +149,7 @@ export function requireCurrentUserParam(req: Request, res: Response, next: NextF
 export const revokeCurrentSession = asyncHandler(async (req, res, next) => {
 	const token = getSessionToken(req)
 
-	await revokeSessionToken(token)
+	if (token) await revokeSessionToken(token)
 	clearSessionCookie(res)
 	next()
 })

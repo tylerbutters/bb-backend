@@ -1,9 +1,43 @@
 import { getPromptVocabularyEntry } from "../promptData/promptVocabulary.js"
 import { buildConjugatedWordChunk, buildWordChunk } from "../promptData/wordChunks.js"
+import type {
+	ConjugationStep,
+	GameDifficulty,
+	RandomNumberGenerator,
+	SentenceChunk,
+} from "../../../types/game.js"
 
-const DIFFICULTY_ORDER = ["easy", "medium", "hard"]
+const DIFFICULTY_ORDER: GameDifficulty[] = ["easy", "medium", "hard"]
 
-export function createFrameContext({ difficulty, randomNumber }) {
+export interface FrameAction {
+	verb: string
+	objects: string[]
+}
+
+export interface CountedObject {
+	object: string
+	counter: string
+	counts: Array<{
+		number: string
+		english: string
+	}>
+}
+
+export interface FrameContext {
+	difficulty: GameDifficulty
+	randomNumber: RandomNumberGenerator
+	pickOne<T>(items: readonly T[]): T
+	pickVocabularyKey(keys: readonly string[], role: string): string
+	pickDifferentVocabularyKey(keys: readonly string[], role: string, excludedKey: string): string
+}
+
+export function createFrameContext({
+	difficulty,
+	randomNumber,
+}: {
+	difficulty: GameDifficulty
+	randomNumber: RandomNumberGenerator
+}): FrameContext {
 	return {
 		difficulty,
 		randomNumber,
@@ -14,7 +48,7 @@ export function createFrameContext({ difficulty, randomNumber }) {
 	}
 }
 
-export function pick(items, randomNumber) {
+export function pick<T>(items: readonly T[], randomNumber: RandomNumberGenerator): T {
 	if (!Array.isArray(items) || items.length === 0) {
 		throw new Error("Cannot pick from an empty prompt list.")
 	}
@@ -25,14 +59,25 @@ export function pick(items, randomNumber) {
 	return items[index]
 }
 
-function pickVocabularyKey(keys, role, difficulty, randomNumber) {
+function pickVocabularyKey(
+	keys: readonly string[],
+	role: string,
+	difficulty: GameDifficulty,
+	randomNumber: RandomNumberGenerator,
+) {
 	return pick(
 		keys.filter((key) => vocabularyEntryMatchesRoleAndDifficulty(key, role, difficulty)),
 		randomNumber,
 	)
 }
 
-function pickDifferentVocabularyKey(keys, role, difficulty, randomNumber, excludedKey) {
+function pickDifferentVocabularyKey(
+	keys: readonly string[],
+	role: string,
+	difficulty: GameDifficulty,
+	randomNumber: RandomNumberGenerator,
+	excludedKey: string,
+) {
 	const options = keys.filter(
 		(key) => key !== excludedKey && vocabularyEntryMatchesRoleAndDifficulty(key, role, difficulty),
 	)
@@ -40,7 +85,11 @@ function pickDifferentVocabularyKey(keys, role, difficulty, randomNumber, exclud
 	return pick(options, randomNumber)
 }
 
-function vocabularyEntryMatchesRoleAndDifficulty(key, role, difficulty) {
+function vocabularyEntryMatchesRoleAndDifficulty(
+	key: string,
+	role: string,
+	difficulty: GameDifficulty,
+) {
 	const vocabularyEntry = getPromptVocabularyEntry(key)
 	const roles = role === "describedSubject" ? ["object", "place", "destination"] : [role]
 
@@ -52,7 +101,11 @@ function vocabularyEntryMatchesRoleAndDifficulty(key, role, difficulty) {
 
 // key and role are internal metadata used by prompt transforms and tests.
 // removeInternalChunkMetadata removes them before these chunks are sent to the client.
-export function buildSentenceWordChunk(key, particle, role) {
+export function buildSentenceWordChunk(
+	key: string,
+	particle: string | null,
+	role: string,
+): SentenceChunk {
 	return {
 		key,
 		role,
@@ -60,7 +113,11 @@ export function buildSentenceWordChunk(key, particle, role) {
 	}
 }
 
-export function buildSentenceVerbChunk(key, conjugation, role) {
+export function buildSentenceVerbChunk(
+	key: string,
+	conjugation: ConjugationStep[],
+	role: string,
+): SentenceChunk {
 	return {
 		key,
 		role,
@@ -70,7 +127,7 @@ export function buildSentenceVerbChunk(key, conjugation, role) {
 	}
 }
 
-export function buildSentenceCounterChunk(key, number) {
+export function buildSentenceCounterChunk(key: string, number: string): SentenceChunk {
 	return {
 		key,
 		role: "counter",
@@ -82,43 +139,43 @@ export function buildSentenceCounterChunk(key, number) {
 	}
 }
 
-export function englishSubjectText(key) {
+export function englishSubjectText(key: string) {
 	return getPromptVocabularyEntry(key).english.subject
 }
 
-export function englishDescribedSubjectText(key) {
+export function englishDescribedSubjectText(key: string) {
 	return getPromptVocabularyEntry(key).english.subject
 }
 
-export function englishObjectText(key) {
+export function englishObjectText(key: string) {
 	return getPromptVocabularyEntry(key).english.object
 }
 
-export function englishPluralObjectText(key) {
+export function englishPluralObjectText(key: string) {
 	return getPromptVocabularyEntry(key).english.plural
 }
 
-export function englishAdjectiveText(key) {
+export function englishAdjectiveText(key: string) {
 	return getPromptVocabularyEntry(key).english.predicate
 }
 
-export function englishAdverbText(key) {
+export function englishAdverbText(key: string) {
 	return getPromptVocabularyEntry(key).english.adverb
 }
 
-export function englishPlaceText(key) {
+export function englishPlaceText(key: string) {
 	return getPromptVocabularyEntry(key).english.place
 }
 
-export function englishDestinationText(key) {
+export function englishDestinationText(key: string) {
 	return getPromptVocabularyEntry(key).english.destination
 }
 
-export function englishVerbBase(key) {
+export function englishVerbBase(key: string) {
 	return getPromptVocabularyEntry(key).english.base
 }
 
-export function englishVerbText(key, subjectKey, tense) {
+export function englishVerbText(key: string, subjectKey: string, tense: string) {
 	// These English forms are only for the user-facing prompt. Japanese inflection is
 	// represented separately by the conjugation array on buildSentenceVerbChunk.
 	const verb = getPromptVocabularyEntry(key).english
@@ -130,18 +187,18 @@ export function englishVerbText(key, subjectKey, tense) {
 	return usesThirdPersonSingular(subjectKey) ? verb.present3 : verb.base
 }
 
-function usesThirdPersonSingular(key) {
+function usesThirdPersonSingular(key: string) {
 	return Boolean(getPromptVocabularyEntry(key).thirdPersonSingular)
 }
 
-export function tenseToConjugation(tense) {
+export function tenseToConjugation(tense: string): ConjugationStep[] {
 	if (tense === "past") return ["past"]
 	if (tense === "negative") return ["negative"]
 
 	return []
 }
 
-export function formatEnglishPrompt(text) {
+export function formatEnglishPrompt(text: string) {
 	const trimmedText = text.trim()
 
 	return `${trimmedText.charAt(0).toUpperCase()}${trimmedText.slice(1)}.`

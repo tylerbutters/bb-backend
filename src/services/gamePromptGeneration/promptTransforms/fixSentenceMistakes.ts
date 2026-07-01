@@ -1,21 +1,50 @@
 import { buildWordChunk } from "../promptData/wordChunks.js"
 import { pick } from "../sentenceFrames/frameHelpers.js"
 import { scrambleSentenceChunks } from "./reorder.js"
+import type {
+	ConjugationStep,
+	GameDifficulty,
+	RandomNumberGenerator,
+	SentenceChunk,
+} from "../../../types/game.js"
 
-const MISTAKE_COUNT_BY_DIFFICULTY = {
+type MistakeType = "particle" | "word" | "conjugation" | "word-order" | "extra-word"
+
+interface ChunkMistake {
+	kind: "chunk"
+	type: MistakeType
+	conflictKey: string
+	index: number
+	applyChunk(wordData: SentenceChunk): SentenceChunk
+}
+
+interface SentenceMistake {
+	kind: "sentence"
+	type: MistakeType
+	conflictKey: string
+	applySentence(sentenceChunks: SentenceChunk[]): SentenceChunk[]
+}
+
+type FixSentenceMistake = ChunkMistake | SentenceMistake
+
+const MISTAKE_COUNT_BY_DIFFICULTY: Record<GameDifficulty, number> = {
 	easy: 1,
 	medium: 2,
 	hard: 3,
 }
 
-const EXTRA_WORDS = [
+const EXTRA_WORDS: Array<{ key: string; particle: string | null }> = [
 	{ key: "book", particle: "を" },
 	{ key: "school", particle: "に" },
 	{ key: "tea", particle: "を" },
 	{ key: "today", particle: null },
 ]
 
-export function buildSentenceWithMistakes(sentenceChunks, difficulty, randomNumber) {
+export function buildSentenceWithMistakes(
+	sentenceChunks: SentenceChunk[],
+	difficulty: GameDifficulty,
+	randomNumber: RandomNumberGenerator,
+) {
 	const selectedMistakes = selectFixSentenceMistakes(sentenceChunks, difficulty, randomNumber)
 	if (selectedMistakes.length === 0) {
 		return sentenceChunks.map((wordData) => ({ ...wordData }))
@@ -23,10 +52,10 @@ export function buildSentenceWithMistakes(sentenceChunks, difficulty, randomNumb
 
 	const mistakesByChunkIndex = new Map(
 		selectedMistakes
-			.filter((mistake) => mistake.kind === "chunk")
+			.filter(isChunkMistake)
 			.map((mistake) => [mistake.index, mistake]),
 	)
-	const sentenceMistakes = selectedMistakes.filter((mistake) => mistake.kind === "sentence")
+	const sentenceMistakes = selectedMistakes.filter(isSentenceMistake)
 
 	const chunksWithWordMistakes = sentenceChunks.map((wordData, index) => {
 		const selectedMistake = mistakesByChunkIndex.get(index)
@@ -41,9 +70,21 @@ export function buildSentenceWithMistakes(sentenceChunks, difficulty, randomNumb
 	)
 }
 
-function selectFixSentenceMistakes(sentenceChunks, difficulty, randomNumber) {
+function isChunkMistake(mistake: FixSentenceMistake): mistake is ChunkMistake {
+	return mistake.kind === "chunk"
+}
+
+function isSentenceMistake(mistake: FixSentenceMistake): mistake is SentenceMistake {
+	return mistake.kind === "sentence"
+}
+
+function selectFixSentenceMistakes(
+	sentenceChunks: SentenceChunk[],
+	difficulty: GameDifficulty,
+	randomNumber: RandomNumberGenerator,
+) {
 	const mistakeCount = MISTAKE_COUNT_BY_DIFFICULTY[difficulty] || MISTAKE_COUNT_BY_DIFFICULTY.easy
-	const selectedMistakes: any[] = []
+	const selectedMistakes: FixSentenceMistake[] = []
 	let availableMistakes = buildFixSentenceMistakeCandidates(sentenceChunks, difficulty)
 
 	while (selectedMistakes.length < mistakeCount && availableMistakes.length > 0) {
@@ -58,7 +99,10 @@ function selectFixSentenceMistakes(sentenceChunks, difficulty, randomNumber) {
 	return selectedMistakes
 }
 
-function buildFixSentenceMistakeCandidates(sentenceChunks, difficulty) {
+function buildFixSentenceMistakeCandidates(
+	sentenceChunks: SentenceChunk[],
+	difficulty: GameDifficulty,
+): FixSentenceMistake[] {
 	const allowedTypes = getMistakeTypesForDifficulty(difficulty)
 	const particleCandidates = sentenceChunks
 		.map((wordData, index) => ({ wordData, index }))
@@ -75,7 +119,7 @@ function buildFixSentenceMistakeCandidates(sentenceChunks, difficulty) {
 				...wordData,
 				particle: getMistakeParticleForRole(wordData),
 			}),
-		}))
+		}) satisfies ChunkMistake)
 		.filter((mistake) => allowedTypes.has(mistake.type))
 
 	const wordCandidates = sentenceChunks
@@ -87,12 +131,12 @@ function buildFixSentenceMistakeCandidates(sentenceChunks, difficulty) {
 			conflictKey: `chunk:${index}`,
 			index,
 			applyChunk: () => ({
-				...buildWordChunk(getMistakeVocabularyKey(wordData), wordData.particle),
-				key: getMistakeVocabularyKey(wordData),
+				...buildWordChunk(getMistakeVocabularyKey(wordData)!, wordData.particle || null),
+				key: getMistakeVocabularyKey(wordData)!,
 				role: wordData.role,
 				...(wordData.conjugation ? { conjugation: wordData.conjugation } : {}),
 			}),
-		}))
+		}) satisfies ChunkMistake)
 		.filter((mistake) => allowedTypes.has(mistake.type))
 
 	const conjugationCandidates = sentenceChunks
@@ -105,9 +149,9 @@ function buildFixSentenceMistakeCandidates(sentenceChunks, difficulty) {
 			index,
 			applyChunk: () => ({
 				...wordData,
-				conjugation: getMistakeConjugation(wordData),
+				conjugation: getMistakeConjugation(wordData)!,
 			}),
-		}))
+		}) satisfies ChunkMistake)
 		.filter((mistake) => allowedTypes.has(mistake.type))
 
 	return [
@@ -120,8 +164,8 @@ function buildFixSentenceMistakeCandidates(sentenceChunks, difficulty) {
 	]
 }
 
-function getMistakeTypesForDifficulty(difficulty) {
-	const typesByDifficulty = {
+function getMistakeTypesForDifficulty(difficulty: GameDifficulty) {
+	const typesByDifficulty: Record<GameDifficulty, Set<MistakeType>> = {
 		easy: new Set(["particle", "word", "conjugation", "word-order"]),
 		medium: new Set(["particle", "word", "conjugation", "word-order", "extra-word"]),
 		hard: new Set(["particle", "word", "conjugation", "word-order", "extra-word"]),
@@ -130,8 +174,8 @@ function getMistakeTypesForDifficulty(difficulty) {
 	return typesByDifficulty[difficulty] || typesByDifficulty.easy
 }
 
-function buildSentenceLevelMistakeCandidates(sentenceChunks) {
-	const candidates: any[] = []
+function buildSentenceLevelMistakeCandidates(sentenceChunks: SentenceChunk[]): SentenceMistake[] {
+	const candidates: SentenceMistake[] = []
 
 	if (sentenceChunks.length > 2) {
 		candidates.push({
@@ -148,7 +192,7 @@ function buildSentenceLevelMistakeCandidates(sentenceChunks) {
 			kind: "sentence",
 			type: "extra-word",
 			conflictKey: "sentence:extra-word",
-			applySentence: (chunks) => {
+			applySentence: (chunks: SentenceChunk[]) => {
 				const insertionIndex = Math.max(chunks.length - 1, 0)
 				return [
 					...chunks.slice(0, insertionIndex),
@@ -162,8 +206,8 @@ function buildSentenceLevelMistakeCandidates(sentenceChunks) {
 	return candidates
 }
 
-function getMistakeRolePriority(role) {
-	const priorityByRole = {
+function getMistakeRolePriority(role?: string) {
+	const priorityByRole: Record<string, number> = {
 		object: 0,
 		destination: 1,
 		place: 2,
@@ -173,11 +217,11 @@ function getMistakeRolePriority(role) {
 		subject: 6,
 	}
 
-	return priorityByRole[role] ?? 10
+	return role ? priorityByRole[role] ?? 10 : 10
 }
 
-function getMistakeParticleForRole(wordData) {
-	const wrongParticlesByRole = {
+function getMistakeParticleForRole(wordData: SentenceChunk) {
+	const wrongParticlesByRole: Record<string, string> = {
 		subject: wordData.particle === "は" ? "が" : "は",
 		object: wordData.particle === "を" ? "に" : "を",
 		place: wordData.particle === "で" ? "に" : "で",
@@ -187,11 +231,11 @@ function getMistakeParticleForRole(wordData) {
 		weather: wordData.particle === "が" ? "は" : "が",
 	}
 
-	return wrongParticlesByRole[wordData.role]
+	return wordData.role ? wrongParticlesByRole[wordData.role] : undefined
 }
 
-function getMistakeVocabularyKey(wordData) {
-	const wrongWordsByKey = {
+function getMistakeVocabularyKey(wordData: SentenceChunk) {
+	const wrongWordsByKey: Record<string, string> = {
 		book: "sushi",
 		sushi: "book",
 		water: "tea",
@@ -254,10 +298,10 @@ function getMistakeVocabularyKey(wordData) {
 		phone: "book",
 	}
 
-	return wrongWordsByKey[wordData.key]
+	return wordData.key ? wrongWordsByKey[wordData.key] : undefined
 }
 
-function getMistakeConjugation(wordData) {
+function getMistakeConjugation(wordData: SentenceChunk): ConjugationStep[] | null {
 	const conjugation = Array.isArray(wordData.conjugation) ? wordData.conjugation : []
 	if (conjugation.length === 0) return null
 
@@ -266,14 +310,14 @@ function getMistakeConjugation(wordData) {
 	)
 	if (replacementIndex === -1) return null
 
-	return conjugation.map((step, index) =>
-		index === replacementIndex ? getMistakeConjugationStep(step) : step,
-	)
+	return conjugation
+		.map((step, index) => (index === replacementIndex ? getMistakeConjugationStep(step) : step))
+		.filter((step): step is ConjugationStep => Boolean(step))
 }
 
-function getMistakeConjugationStep(step) {
+function getMistakeConjugationStep(step: ConjugationStep): ConjugationStep | null {
 	const type = typeof step === "string" ? step : step?.type || step?.text || ""
-	const wrongTypeByType = {
+	const wrongTypeByType: Record<string, string> = {
 		causative: "passive",
 		negative: "past",
 		passive: "causative",
@@ -291,7 +335,7 @@ function getMistakeConjugationStep(step) {
 	return { ...stepWithoutText, type: wrongType }
 }
 
-function getExtraWordChunk(sentenceChunks) {
+function getExtraWordChunk(sentenceChunks: SentenceChunk[]) {
 	const existingKeys = new Set(sentenceChunks.map((wordData) => wordData.key))
 	const extraWord = EXTRA_WORDS.find((wordData) => !existingKeys.has(wordData.key))
 	if (!extraWord) return null

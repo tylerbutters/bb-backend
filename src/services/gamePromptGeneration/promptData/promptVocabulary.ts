@@ -1,3 +1,15 @@
+import type { GameDifficulty } from "../../../types/game.js"
+
+export interface PromptVocabularyEntry {
+	kanji: string
+	kana: string
+	type: string
+	difficulty: GameDifficulty
+	roles: string[]
+	english: Record<string, string>
+	thirdPersonSingular?: boolean
+}
+
 export const PROMPT_VOCABULARY = {
 	i: {
 		kanji: "私",
@@ -646,10 +658,14 @@ export const PROMPT_VOCABULARY = {
 		roles: ["verb"],
 		english: { base: "rain", present3: "rains", past: "rained" },
 	},
-}
+} satisfies Record<string, PromptVocabularyEntry>
 
-export function getPromptVocabularyEntry(key) {
-	const vocabularyEntry = PROMPT_VOCABULARY[key]
+export type PromptVocabularyKey = keyof typeof PROMPT_VOCABULARY
+
+const promptVocabularyByKey: Record<string, PromptVocabularyEntry> = PROMPT_VOCABULARY
+
+export function getPromptVocabularyEntry(key: string): PromptVocabularyEntry {
+	const vocabularyEntry = promptVocabularyByKey[key]
 	if (!vocabularyEntry) throw new Error(`Unknown prompt vocabulary key: ${key}`)
 
 	return vocabularyEntry

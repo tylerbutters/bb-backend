@@ -1,6 +1,16 @@
 import { getPromptVocabularyEntry } from "./promptData/promptVocabulary.js"
+import type { ConjugationStep, SentenceChunk } from "../../types/game.js"
+import type { PromptVocabularyEntry } from "./promptData/promptVocabulary.js"
 
-const GODAN_ROWS = {
+type WritingSystem = "kanji" | "kana"
+type VerbType = "godan" | "godan-iku" | "ichidan" | "suru" | "kuru" | "i-adjective" | "terminal"
+
+interface VerbForm {
+	text: string
+	verbType: VerbType
+}
+
+const GODAN_ROWS: Record<string, string[]> = {
 	く: ["か", "き", "く", "け", "こ", "いて", "いた"],
 	ぐ: ["が", "ぎ", "ぐ", "げ", "ご", "いで", "いだ"],
 	す: ["さ", "し", "す", "せ", "そ", "して", "した"],
@@ -12,7 +22,7 @@ const GODAN_ROWS = {
 	う: ["わ", "い", "う", "え", "お", "って", "った"],
 }
 
-const VERB_TYPES_BY_KEY = {
+const VERB_TYPES_BY_KEY: Record<string, VerbType> = {
 	go: "godan-iku",
 	come: "kuru",
 	eat: "ichidan",
@@ -31,7 +41,7 @@ const VERB_TYPES_BY_KEY = {
 	fall: "godan",
 }
 
-export function buildAcceptedJapaneseAnswerTexts(sentenceChunks) {
+export function buildAcceptedJapaneseAnswerTexts(sentenceChunks: SentenceChunk[]) {
 	if (!Array.isArray(sentenceChunks) || sentenceChunks.length === 0) return []
 
 	return unique([
@@ -40,17 +50,20 @@ export function buildAcceptedJapaneseAnswerTexts(sentenceChunks) {
 	]).filter(Boolean)
 }
 
-export function buildJapaneseAnswerFeedbackText(sentenceChunks) {
+export function buildJapaneseAnswerFeedbackText(sentenceChunks: SentenceChunk[]) {
 	return buildJapaneseAnswerFeedbackParts(sentenceChunks).join(" ")
 }
 
-export function buildJapaneseAnswerFeedbackParts(sentenceChunks, writingSystem = "kanji") {
+export function buildJapaneseAnswerFeedbackParts(
+	sentenceChunks: SentenceChunk[],
+	writingSystem: WritingSystem = "kanji",
+) {
 	if (!Array.isArray(sentenceChunks) || sentenceChunks.length === 0) return []
 
 	return sentenceChunks.map((chunk) => chunkToText(chunk, writingSystem)).filter(Boolean)
 }
 
-export function normalizeJapaneseAnswerText(text) {
+export function normalizeJapaneseAnswerText(text: unknown) {
 	return String(text || "")
 		.normalize("NFKC")
 		.trim()
@@ -58,17 +71,18 @@ export function normalizeJapaneseAnswerText(text) {
 		.replace(/[。．.]+$/g, "")
 }
 
-function buildJapaneseAnswerText(sentenceChunks, writingSystem) {
+function buildJapaneseAnswerText(sentenceChunks: SentenceChunk[], writingSystem: WritingSystem) {
 	return sentenceChunks.map((chunk) => chunkToText(chunk, writingSystem)).join("")
 }
 
-function chunkToText(chunk, writingSystem) {
+function chunkToText(chunk: SentenceChunk, writingSystem: WritingSystem) {
 	const vocabularyEntry = chunk?.key ? getPromptVocabularyEntry(chunk.key) : null
 	const elementType = vocabularyEntry?.type
 	const particle = chunk?.particle || ""
 
 	switch (elementType) {
 		case "verb":
+			if (!vocabularyEntry) return `${wordText(chunk, writingSystem)}${particle}`
 			return `${verbChunkToText(chunk, vocabularyEntry, writingSystem)}${particle}`
 		case "counter":
 			return `${chunk?.form?.number ?? "0"}${wordText(chunk, writingSystem)}${particle}`
@@ -77,14 +91,18 @@ function chunkToText(chunk, writingSystem) {
 	}
 }
 
-function wordText(chunk, writingSystem) {
+function wordText(chunk: SentenceChunk, writingSystem: WritingSystem) {
 	const key = writingSystem === "kana" ? "kana" : "kanji"
 	return String(chunk?.[key] || chunk?.kanji || chunk?.kana || "")
 }
 
-function verbChunkToText(chunk, vocabularyEntry, writingSystem) {
+function verbChunkToText(
+	chunk: SentenceChunk,
+	vocabularyEntry: PromptVocabularyEntry,
+	writingSystem: WritingSystem,
+) {
 	const baseText = wordText(chunk, writingSystem)
-	const verbType = VERB_TYPES_BY_KEY[chunk.key] || inferVerbType(vocabularyEntry)
+	const verbType = (chunk.key ? VERB_TYPES_BY_KEY[chunk.key] : null) || inferVerbType(vocabularyEntry)
 	const conjugationSteps = Array.isArray(chunk.conjugation) ? chunk.conjugation : []
 
 	return conjugationSteps.reduce(
@@ -93,14 +111,14 @@ function verbChunkToText(chunk, vocabularyEntry, writingSystem) {
 	).text
 }
 
-function createBaseVerbForm(text, verbType) {
+function createBaseVerbForm(text: string, verbType: VerbType): VerbForm {
 	return {
 		text,
 		verbType,
 	}
 }
 
-function conjugateVerbForm(form, step) {
+function conjugateVerbForm(form: VerbForm, step: ConjugationStep): VerbForm {
 	const type = conjugationStepType(step)
 
 	switch (type) {
@@ -121,14 +139,14 @@ function conjugateVerbForm(form, step) {
 	}
 }
 
-function conjugationStepType(step) {
+function conjugationStepType(step: ConjugationStep) {
 	if (typeof step === "string") return step
 	if (step && typeof step === "object") return step.type || step.text || ""
 
 	return ""
 }
 
-function causativeForm(form) {
+function causativeForm(form: VerbForm): VerbForm {
 	if (form.verbType === "suru") return replaceSuruEnding(form, "させる", "ichidan")
 	if (form.verbType === "kuru") return { text: "こさせる", verbType: "ichidan" }
 	if (form.verbType === "ichidan") return replaceFinalText(form, "る", "させる", "ichidan")
@@ -137,7 +155,7 @@ function causativeForm(form) {
 	return form
 }
 
-function negativeForm(form) {
+function negativeForm(form: VerbForm): VerbForm {
 	if (form.verbType === "i-adjective") {
 		return replaceFinalText(form, "い", "くない", "i-adjective")
 	}
@@ -149,7 +167,7 @@ function negativeForm(form) {
 	return form
 }
 
-function passiveForm(form) {
+function passiveForm(form: VerbForm): VerbForm {
 	if (form.verbType === "suru") return replaceSuruEnding(form, "される", "ichidan")
 	if (form.verbType === "kuru") return { text: "こられる", verbType: "ichidan" }
 	if (form.verbType === "ichidan") return replaceFinalText(form, "る", "られる", "ichidan")
@@ -158,7 +176,7 @@ function passiveForm(form) {
 	return form
 }
 
-function pastForm(form) {
+function pastForm(form: VerbForm): VerbForm {
 	if (form.verbType === "i-adjective") {
 		return replaceFinalText(form, "い", "かった", "terminal")
 	}
@@ -170,7 +188,7 @@ function pastForm(form) {
 	return form
 }
 
-function potentialForm(form) {
+function potentialForm(form: VerbForm): VerbForm {
 	if (form.verbType === "suru") return replaceSuruEnding(form, "できる", "ichidan")
 	if (form.verbType === "kuru") return { text: "こられる", verbType: "ichidan" }
 	if (form.verbType === "ichidan") return replaceFinalText(form, "る", "られる", "ichidan")
@@ -179,7 +197,7 @@ function potentialForm(form) {
 	return form
 }
 
-function teForm(form) {
+function teForm(form: VerbForm): VerbForm {
 	if (form.verbType === "i-adjective") {
 		return replaceFinalText(form, "い", "くて", "terminal")
 	}
@@ -191,7 +209,11 @@ function teForm(form) {
 	return form
 }
 
-function replaceSuruEnding(form, replacement, nextVerbType) {
+function replaceSuruEnding(
+	form: VerbForm,
+	replacement: string,
+	nextVerbType: VerbType,
+): VerbForm {
 	if (form.text.endsWith("する")) {
 		return {
 			text: `${form.text.slice(0, -"する".length)}${replacement}`,
@@ -205,7 +227,12 @@ function replaceSuruEnding(form, replacement, nextVerbType) {
 	}
 }
 
-function replaceFinalText(form, ending, replacement, nextVerbType) {
+function replaceFinalText(
+	form: VerbForm,
+	ending: string,
+	replacement: string,
+	nextVerbType: VerbType,
+): VerbForm {
 	if (!form.text.endsWith(ending)) return form
 
 	return {
@@ -214,7 +241,12 @@ function replaceFinalText(form, ending, replacement, nextVerbType) {
 	}
 }
 
-function godanStemForm(form, column, suffix, nextVerbType) {
+function godanStemForm(
+	form: VerbForm,
+	column: "a" | "e" | "te" | "past",
+	suffix: string,
+	nextVerbType: VerbType,
+): VerbForm {
 	const ending = getGodanEnding(form)
 	const row = GODAN_ROWS[ending]
 	if (!row) return form
@@ -236,15 +268,15 @@ function godanStemForm(form, column, suffix, nextVerbType) {
 	}
 }
 
-function getGodanEnding(form) {
+function getGodanEnding(form: VerbForm) {
 	return form.text.slice(-1)
 }
 
-function isGodan(form) {
+function isGodan(form: VerbForm) {
 	return form.verbType?.startsWith("godan")
 }
 
-function inferVerbType(vocabularyEntry) {
+function inferVerbType(vocabularyEntry: PromptVocabularyEntry): VerbType {
 	const text = vocabularyEntry?.kana || vocabularyEntry?.kanji || ""
 	if (text.endsWith("する")) return "suru"
 	if (text === "くる") return "kuru"
@@ -253,6 +285,6 @@ function inferVerbType(vocabularyEntry) {
 	return "godan"
 }
 
-function unique(values) {
+function unique<T>(values: T[]) {
 	return [...new Set(values)]
 }

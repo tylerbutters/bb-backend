@@ -1,7 +1,39 @@
+import type {
+	GameCheckResult,
+	GameCheckerContext,
+	GameDifficulty,
+	GameMode,
+} from "../types/game.js"
+
 const CHALLENGE_TTL_MS = 60 * 60 * 1000
 const MAX_CHALLENGES = 1000
 
-const gameChallengeStore = new Map<string, any>()
+interface StoredGameChallenge {
+	challengeId: string
+	mode: GameMode
+	difficulty: GameDifficulty
+	prompt: string
+	checkerContext: GameCheckerContext | null
+	checkResultsByAnswer: Map<string, GameCheckResult>
+	expiresAt: number
+}
+
+interface SaveGameChallengeInput {
+	challengeId: string
+	mode: GameMode
+	difficulty: GameDifficulty
+	prompt: string
+	checkerContext?: GameCheckerContext | null
+}
+
+interface FindGameChallengeInput {
+	challengeId?: string
+	mode: GameMode
+	difficulty: GameDifficulty
+	prompt: string
+}
+
+const gameChallengeStore = new Map<string, StoredGameChallenge>()
 
 export function saveGameChallenge({
 	challengeId,
@@ -9,7 +41,7 @@ export function saveGameChallenge({
 	difficulty,
 	prompt,
 	checkerContext = null,
-}: any) {
+}: SaveGameChallengeInput) {
 	if (!challengeId) return null
 
 	cleanupExpiredChallenges()
@@ -20,7 +52,7 @@ export function saveGameChallenge({
 		difficulty,
 		prompt: normalizePrompt(prompt),
 		checkerContext,
-		checkResultsByAnswer: new Map(),
+		checkResultsByAnswer: new Map<string, GameCheckResult>(),
 		expiresAt: Date.now() + CHALLENGE_TTL_MS,
 	}
 
@@ -30,7 +62,12 @@ export function saveGameChallenge({
 	return challenge
 }
 
-export function findGameChallenge({ challengeId, mode, difficulty, prompt }: any) {
+export function findGameChallenge({
+	challengeId,
+	mode,
+	difficulty,
+	prompt,
+}: FindGameChallengeInput) {
 	if (!challengeId) return null
 
 	const challenge = gameChallengeStore.get(challengeId)
@@ -48,14 +85,21 @@ export function findGameChallenge({ challengeId, mode, difficulty, prompt }: any
 	return challenge
 }
 
-export function getCachedGameChallengeResult(challenge: any, answerKey: string) {
+export function getCachedGameChallengeResult(
+	challenge: StoredGameChallenge | null,
+	answerKey: string,
+) {
 	const cachedResult = challenge?.checkResultsByAnswer?.get(answerKey)
 	if (!cachedResult) return null
 
 	return { ...cachedResult }
 }
 
-export function cacheGameChallengeResult(challenge: any, answerKey: string, result: any) {
+export function cacheGameChallengeResult(
+	challenge: StoredGameChallenge | null,
+	answerKey: string,
+	result: GameCheckResult,
+) {
 	challenge?.checkResultsByAnswer?.set(answerKey, { ...result })
 }
 

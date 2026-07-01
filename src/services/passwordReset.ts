@@ -4,6 +4,7 @@ import { HttpError } from "../errors.js"
 import { sendPasswordResetCode } from "./email.js"
 import { hashPassword, verifyPassword } from "./password.js"
 import { revokeUserSessions } from "./sessions.js"
+import type { QueryFunction, QueryParams } from "../types/database.js"
 
 export const PASSWORD_RESET_REQUEST_MESSAGE =
 	"If an account exists for that email, a reset code has been sent."
@@ -26,16 +27,46 @@ function isExpired(expiresAt: Date | string, now: () => Date) {
 	return new Date(expiresAt).getTime() <= now().getTime()
 }
 
+interface PasswordResetUser {
+	id: number
+	email: string
+}
+
+interface ResetCodeRow {
+	id: number
+	codeHash: string
+	expiresAt: Date | string
+	attemptCount: number
+}
+
+interface PasswordResetRequestInput {
+	email: string
+}
+
+interface PasswordResetConfirmInput {
+	email: string
+	code: string
+	password: string
+}
+
 export function createPasswordResetService({
-	query = (sql, params) => db.query(sql, params),
+	query = (sql: string, params?: QueryParams) => db.query(sql, params),
 	sendCode = sendPasswordResetCode,
 	createCode = generateResetCode,
 	hashValue = hashPassword,
 	verifyValue = verifyPassword,
 	revokeSessions = revokeUserSessions,
 	now = () => new Date(),
+}: {
+	query?: QueryFunction
+	sendCode?: typeof sendPasswordResetCode
+	createCode?: () => string
+	hashValue?: typeof hashPassword
+	verifyValue?: typeof verifyPassword
+	revokeSessions?: typeof revokeUserSessions
+	now?: () => Date
 } = {}) {
-		async function findUserByEmail(email: string) {
+	async function findUserByEmail(email: string) {
 		const result = await query(
 			`
 			SELECT id, email
@@ -45,10 +76,10 @@ export function createPasswordResetService({
 			[email],
 		)
 
-		return result.rows[0] || null
+			return result.rows[0] ? (result.rows[0] as unknown as PasswordResetUser) : null
 	}
 
-		async function requestPasswordReset({ email }: { email: string }) {
+	async function requestPasswordReset({ email }: PasswordResetRequestInput) {
 		const user = await findUserByEmail(email)
 
 		if (!user) {
@@ -80,7 +111,7 @@ export function createPasswordResetService({
 		return { message: PASSWORD_RESET_REQUEST_MESSAGE }
 	}
 
-		async function getLatestResetCode(userId: number) {
+	async function getLatestResetCode(userId: number) {
 		const result = await query(
 			`
 			SELECT id,
@@ -96,18 +127,14 @@ export function createPasswordResetService({
 			[userId],
 		)
 
-		return result.rows[0] || null
-	}
+			return result.rows[0] ? (result.rows[0] as unknown as ResetCodeRow) : null
+		}
 
 		async function confirmPasswordReset({
 			email,
 			code,
 			password,
-		}: {
-			email: string
-			code: string
-			password: string
-		}) {
+	}: PasswordResetConfirmInput) {
 		const user = await findUserByEmail(email)
 		if (!user) throw createInvalidResetCodeError()
 
@@ -166,10 +193,10 @@ export function createPasswordResetService({
 
 const passwordResetService = createPasswordResetService()
 
-export function requestPasswordReset(data: any) {
+export function requestPasswordReset(data: PasswordResetRequestInput) {
 	return passwordResetService.requestPasswordReset(data)
 }
 
-export function confirmPasswordReset(data: any) {
+export function confirmPasswordReset(data: PasswordResetConfirmInput) {
 	return passwordResetService.confirmPasswordReset(data)
 }

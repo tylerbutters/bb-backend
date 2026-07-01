@@ -3,13 +3,53 @@ import { db } from "../db.js"
 import { HttpError } from "../errors.js"
 import { hashPassword, verifyPassword } from "./password.js"
 import { sendEmailChangeConfirmationEmail } from "./email.js"
+import type { QueryFunction } from "../types/database.js"
+import type { PublicUser, SessionUser } from "../types/user.js"
 
 const publicUserFields = `
 	id, email, plan, role, created_at AS "createdAt", updated_at AS "updatedAt"
 `
 const EMAIL_CHANGE_TOKEN_EXPIRES_MINUTES = 30
 
-function normalizeEmail(email) {
+interface CreateUserInput {
+	email: string
+	password: string
+}
+
+interface UpdateUserInput {
+	email?: string
+	currentPassword?: string
+	password?: string
+}
+
+interface RequestEmailChangeInput {
+	email: string
+}
+
+interface ConfirmEmailChangeInput {
+	token: string
+}
+
+interface ServiceOptions {
+	query?: QueryFunction
+}
+
+interface PasswordHashRow {
+	passwordHash: string
+}
+
+interface CurrentEmailRow {
+	id: number
+	email: string
+	passwordHash?: string
+}
+
+interface PendingEmailRow {
+	id: number
+	pendingEmail: string
+}
+
+function normalizeEmail(email: string) {
 	return email.trim().toLowerCase()
 }
 
@@ -22,7 +62,7 @@ function adminEmailSet() {
 	)
 }
 
-export function isAdminBootstrapEmail(email) {
+export function isAdminBootstrapEmail(email?: string | null) {
 	if (!email) return false
 
 	return adminEmailSet().has(normalizeEmail(email))
@@ -50,7 +90,7 @@ function createToken() {
 	return crypto.randomBytes(32).toString("hex")
 }
 
-function hashToken(token) {
+function hashToken(token: string) {
 	return crypto.createHash("sha256").update(token).digest("hex")
 }
 
@@ -60,7 +100,7 @@ function createUserNotFoundError() {
 	})
 }
 
-export async function createUser({ email, password }) {
+export async function createUser({ email, password }: CreateUserInput) {
 	const passwordHash = await hashPassword(password)
 	const result = await db.query(
 		`
@@ -71,14 +111,14 @@ export async function createUser({ email, password }) {
 		[email, passwordHash],
 	)
 
-	return result.rows[0]
+	return result.rows[0] as unknown as PublicUser
 }
 
 export async function applyAdminEmailBootstrap(
-	user,
-	{ query = db.query.bind(db) } = {},
+	user: PublicUser,
+	{ query = db.query.bind(db) }: ServiceOptions = {},
 ) {
-	if (!user || !isAdminBootstrapEmail(user.email) || user.role === "admin") {
+	if (!isAdminBootstrapEmail(user.email) || user.role === "admin") {
 		return user
 	}
 
@@ -92,13 +132,13 @@ export async function applyAdminEmailBootstrap(
 		[user.id],
 	)
 
-	return result.rows[0] || {
+	return (result.rows[0] as unknown as PublicUser | undefined) || {
 		...user,
 		role: "admin",
 	}
 }
 
-export async function getUserIdByEmail(email, { query = db.query.bind(db) } = {}) {
+export async function getUserIdByEmail(email: string, { query = db.query.bind(db) }: ServiceOptions = {}) {
 	const normalizedEmail = normalizeEmail(email)
 
 	const result = await query(
@@ -114,7 +154,7 @@ export async function getUserIdByEmail(email, { query = db.query.bind(db) } = {}
 		throw createUserNotFoundError()
 	}
 
-	return result.rows[0].id
+	return Number(result.rows[0].id)
 }
 
 function createInvalidCurrentPasswordError() {
@@ -124,9 +164,17 @@ function createInvalidCurrentPasswordError() {
 }
 
 export async function updateUser(
-	userId,
-	{ email, currentPassword, password },
-	{ query = db.query.bind(db), hashValue = hashPassword, verifyValue = verifyPassword } = {},
+	userId: number | string,
+	{ email, currentPassword, password }: UpdateUserInput,
+	{
+		query = db.query.bind(db),
+		hashValue = hashPassword,
+		verifyValue = verifyPassword,
+	}: {
+		query?: QueryFunction
+		hashValue?: typeof hashPassword
+		verifyValue?: typeof verifyPassword
+	} = {},
 ) {
 	let passwordHash: string | null = null
 
@@ -144,8 +192,9 @@ export async function updateUser(
 			throw createUserNotFoundError()
 		}
 
+		const currentUser = currentUserResult.rows[0] as unknown as PasswordHashRow
 		const passwordMatches = currentPassword
-			? await verifyValue(currentPassword, currentUserResult.rows[0].passwordHash)
+			? await verifyValue(currentPassword, currentUser.passwordHash)
 			: false
 
 		if (!passwordMatches) {
@@ -170,10 +219,10 @@ export async function updateUser(
 		throw createUserNotFoundError()
 	}
 
-	return result.rows[0]
+	return result.rows[0] as unknown as PublicUser
 }
 
-export async function deleteUser(userId) {
+export async function deleteUser(userId: number | string) {
 	const result = await db.query(
 		`
 		DELETE FROM users
@@ -188,7 +237,7 @@ export async function deleteUser(userId) {
 	}
 }
 
-export async function getUserByEmailWithPassword(email) {
+export async function getUserByEmailWithPassword(email: string): Promise<SessionUser | null> {
 	const result = await db.query(
 		`
 		SELECT ${publicUserFields}, password_hash AS "passwordHash"
@@ -198,10 +247,10 @@ export async function getUserByEmailWithPassword(email) {
 		[email],
 	)
 
-	return result.rows[0] || null
+	return result.rows[0] ? (result.rows[0] as unknown as SessionUser) : null
 }
 
-function createEmailChangeDatabaseError(error) {
+function createEmailChangeDatabaseError(error: Error) {
 	return new HttpError(500, "Email change could not be saved.", {
 		code: "EMAIL_CHANGE_DATABASE_ERROR",
 		cause: error,
@@ -209,7 +258,7 @@ function createEmailChangeDatabaseError(error) {
 	})
 }
 
-function createEmailChangeSendError(error) {
+function createEmailChangeSendError(error: Error) {
 	return new HttpError(502, "Verification email could not be sent.", {
 		code: "EMAIL_CHANGE_EMAIL_SEND_FAILED",
 		cause: error,
@@ -217,7 +266,7 @@ function createEmailChangeSendError(error) {
 	})
 }
 
-function createMissingEmailChangeColumnsError(error) {
+function createMissingEmailChangeColumnsError(error: Error) {
 	return new HttpError(500, "Email change is not configured correctly.", {
 		code: "EMAIL_CHANGE_COLUMNS_MISSING",
 		cause: error,
@@ -226,22 +275,29 @@ function createMissingEmailChangeColumnsError(error) {
 	})
 }
 
-function isMissingColumnError(error) {
-	return error?.code === "42703"
+function isMissingColumnError(error: unknown) {
+	if (!error || typeof error !== "object") return false
+	return "code" in error && error.code === "42703"
 }
 
-function isUniqueViolation(error) {
-	return error?.code === "23505"
+function isUniqueViolation(error: unknown) {
+	if (!error || typeof error !== "object") return false
+	return "code" in error && error.code === "23505"
 }
 
 export async function requestEmailChange(
-	userId,
-	{ email },
+	userId: number | string,
+	{ email }: RequestEmailChangeInput,
 	{
 		query = db.query.bind(db),
 		sendEmailChangeEmail = sendEmailChangeConfirmationEmail,
 		createRawToken = createToken,
 		hashRawToken = hashToken,
+	}: {
+		query?: QueryFunction
+		sendEmailChangeEmail?: typeof sendEmailChangeConfirmationEmail
+		createRawToken?: () => string
+		hashRawToken?: (token: string) => string
 	} = {},
 ) {
 	const newEmail = normalizeEmail(email)
@@ -259,7 +315,7 @@ export async function requestEmailChange(
 		throw createUserNotFoundError()
 	}
 
-	const currentUser = currentUserResult.rows[0]
+	const currentUser = currentUserResult.rows[0] as unknown as CurrentEmailRow
 
 	if (newEmail === normalizeEmail(currentUser.email)) {
 		throw createSameEmailError()
@@ -307,8 +363,11 @@ export async function requestEmailChange(
 }
 
 export async function confirmEmailChange(
-	{ token },
-	{ query = db.query.bind(db), hashRawToken = hashToken } = {},
+	{ token }: ConfirmEmailChangeInput,
+	{ query = db.query.bind(db), hashRawToken = hashToken }: {
+		query?: QueryFunction
+		hashRawToken?: (token: string) => string
+	} = {},
 ) {
 	const tokenHash = hashRawToken(token)
 
@@ -327,8 +386,9 @@ export async function confirmEmailChange(
 		throw createInvalidEmailChangeTokenError()
 	}
 
-	const userId = pendingEmailResult.rows[0].id
-	const pendingEmail = pendingEmailResult.rows[0].pendingEmail
+	const pendingEmailRow = pendingEmailResult.rows[0] as unknown as PendingEmailRow
+	const userId = pendingEmailRow.id
+	const pendingEmail = pendingEmailRow.pendingEmail
 
 	const existingUserResult = await query(
 		`
@@ -366,6 +426,6 @@ export async function confirmEmailChange(
 
 	return {
 		message: "Email updated.",
-		user: result.rows[0],
+			user: result.rows[0] as unknown as PublicUser,
 	}
 }

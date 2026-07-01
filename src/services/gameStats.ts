@@ -1,5 +1,7 @@
 import { db } from "../db.js"
 import { HttpError } from "../errors.js"
+import type { QueryFunction, QueryParams } from "../types/database.js"
+import type { GameDifficulty, GameStatFilter } from "../types/game.js"
 
 export const TRACKED_GAME_MODES = [
 	{ mode: "translate", label: "Translate" },
@@ -8,17 +10,84 @@ export const TRACKED_GAME_MODES = [
 	{ mode: "particles", label: "Particles" },
 	{ mode: "reorder", label: "Word order" },
 ]
-export const GAME_DIFFICULTIES = ["easy", "medium", "hard"]
+export const GAME_DIFFICULTIES = ["easy", "medium", "hard"] as const
 export const GAME_STAT_FILTERS = ["all", ...GAME_DIFFICULTIES]
 export const DEFAULT_FREE_DAILY_CHALLENGE_LIMIT = 15
-export const FREE_STATS_VISIBILITY = "today"
-export const PREMIUM_STATS_VISIBILITY = "all"
+export const FREE_STATS_VISIBILITY = "today" as const
+export const PREMIUM_STATS_VISIBILITY = "all" as const
 
 const trackedModeLabels = new Map(
 	TRACKED_GAME_MODES.map((gameMode) => [gameMode.mode, gameMode.label]),
 )
-const validDifficulties = new Set(GAME_DIFFICULTIES)
+const validDifficulties = new Set<string>(GAME_DIFFICULTIES)
 const PREMIUM_PLAN = "premium"
+
+type UserPlan = "free" | "premium"
+export type StatsVisibility = typeof FREE_STATS_VISIBILITY | typeof PREMIUM_STATS_VISIBILITY
+
+interface QueryOptions {
+	query?: QueryFunction
+}
+
+interface TimeQueryOptions extends QueryOptions {
+	now?: Date
+}
+
+interface StatsCount {
+	totalGames: number
+	correct: number
+	incorrect: number
+}
+
+interface StatsInput extends Partial<StatsCount> {
+	mode?: string
+	label?: string
+}
+
+type ModeStatsMap = Map<string, StatsCount>
+
+interface RecordGameResultInput {
+	userId: number | string
+	challengeId: string
+	mode: string
+	difficulty?: string
+	prompt?: string
+	answer?: string
+	correct: boolean
+	feedback?: string
+}
+
+interface UpdateGameResultFeedbackInput {
+	userId: number | string
+	challengeId: string
+	feedback?: string
+}
+
+interface GameHistoryFilters {
+	mode?: string
+	difficulty?: string
+	limit?: number
+	offset?: number
+}
+
+interface HistoryWhereInput {
+	mode?: string
+	difficulty?: string
+	visibility?: StatsVisibility
+	now?: Date
+}
+
+interface HistoryRow {
+	id?: unknown
+	challenge_id?: unknown
+	mode?: unknown
+	difficulty?: unknown
+	prompt?: unknown
+	answer?: unknown
+	correct?: unknown
+	feedback?: unknown
+	created_at?: unknown
+}
 
 export function getFreeDailyChallengeLimit() {
 	const configuredLimit = Number(process.env.FREE_DAILY_CHALLENGE_LIMIT)
@@ -34,7 +103,7 @@ function createUserNotFoundError() {
 	})
 }
 
-function createDailyLimitReachedError(quota) {
+function createDailyLimitReachedError(quota: ReturnType<typeof createQuota>) {
 	const dailyLimit = getFreeDailyChallengeLimit()
 
 	return new HttpError(
@@ -55,7 +124,7 @@ function createChallengeIdRequiredError() {
 	})
 }
 
-function normalizePlan(plan) {
+function normalizePlan(plan: unknown): UserPlan {
 	return plan === PREMIUM_PLAN ? PREMIUM_PLAN : "free"
 }
 
@@ -68,11 +137,25 @@ function utcDayRange(now = new Date()) {
 	return { start, end }
 }
 
-function statsVisibilityRange({ visibility = PREMIUM_STATS_VISIBILITY, now = new Date() } = {}) {
+function statsVisibilityRange({
+	visibility = PREMIUM_STATS_VISIBILITY,
+	now = new Date(),
+}: {
+	visibility?: StatsVisibility
+	now?: Date
+} = {}) {
 	return visibility === FREE_STATS_VISIBILITY ? utcDayRange(now) : null
 }
 
-function createQuota({ plan, used, resetsAt }) {
+function createQuota({
+	plan,
+	used,
+	resetsAt,
+}: {
+	plan: unknown
+	used: unknown
+	resetsAt: Date
+}) {
 	const normalizedPlan = normalizePlan(plan)
 	const normalizedUsed = normalizeCount(used)
 	const isPremium = normalizedPlan === PREMIUM_PLAN
@@ -91,7 +174,7 @@ function createQuota({ plan, used, resetsAt }) {
 	}
 }
 
-function calculateAccuracy(correct, totalGames) {
+function calculateAccuracy(correct: number, totalGames: number) {
 	if (!totalGames) return 0
 	return Math.round((correct / totalGames) * 100)
 }
@@ -102,7 +185,7 @@ function createStats({
 	totalGames = 0,
 	correct = 0,
 	incorrect = 0,
-}: any = {}) {
+}: StatsInput = {}) {
 	return {
 		...(mode ? { mode } : {}),
 		...(label ? { label } : {}),
@@ -113,13 +196,13 @@ function createStats({
 	}
 }
 
-function normalizeCount(value) {
+function normalizeCount(value: unknown) {
 	return Number(value || 0)
 }
 
 async function getUserPlan(
-	userId,
-	{ query = (sql, params) => db.query(sql, params) } = {},
+	userId: number | string,
+	{ query = (sql: string, params?: QueryParams) => db.query(sql, params) }: QueryOptions = {},
 ) {
 	const result = await query(
 		`
@@ -136,9 +219,9 @@ async function getUserPlan(
 }
 
 async function hasRecordedChallengeResult(
-	userId,
-	challengeId,
-	{ query = (sql, params) => db.query(sql, params) } = {},
+	userId: number | string,
+	challengeId: string,
+	{ query = (sql: string, params?: QueryParams) => db.query(sql, params) }: QueryOptions = {},
 ) {
 	const result = await query(
 		`
@@ -155,8 +238,11 @@ async function hasRecordedChallengeResult(
 }
 
 async function countUserGameResultsForUtcDay(
-	userId,
-	{ now = new Date(), query = (sql, params) => db.query(sql, params) } = {},
+	userId: number | string,
+	{
+		now = new Date(),
+		query = (sql: string, params?: QueryParams) => db.query(sql, params),
+	}: TimeQueryOptions = {},
 ) {
 	const { start, end } = utcDayRange(now)
 	const result = await query(
@@ -177,8 +263,11 @@ async function countUserGameResultsForUtcDay(
 }
 
 export async function getUserGameQuota(
-	userId,
-	{ now = new Date(), query = (sql, params) => db.query(sql, params) } = {},
+	userId: number | string,
+	{
+		now = new Date(),
+		query = (sql: string, params?: QueryParams) => db.query(sql, params),
+	}: TimeQueryOptions = {},
 ) {
 	const [plan, dailyUsage] = await Promise.all([
 		getUserPlan(userId, { query }),
@@ -193,9 +282,12 @@ export async function getUserGameQuota(
 }
 
 export async function assertCanUseChallengeCheck(
-	userId,
-	challengeId,
-	{ now = new Date(), query = (sql, params) => db.query(sql, params) } = {},
+	userId: number | string,
+	challengeId: string,
+	{
+		now = new Date(),
+		query = (sql: string, params?: QueryParams) => db.query(sql, params),
+	}: TimeQueryOptions = {},
 ) {
 	if (!challengeId) throw createChallengeIdRequiredError()
 
@@ -207,8 +299,11 @@ export async function assertCanUseChallengeCheck(
 	throw createDailyLimitReachedError(quota)
 }
 
-function normalizeDifficulty(difficulty) {
-	return validDifficulties.has(difficulty) ? difficulty : null
+function normalizeDifficulty(difficulty: unknown): GameDifficulty | null {
+	const normalizedDifficulty = String(difficulty || "")
+	return validDifficulties.has(normalizedDifficulty)
+		? (normalizedDifficulty as GameDifficulty)
+		: null
 }
 
 function createModeAccumulator() {
@@ -220,7 +315,12 @@ function createModeAccumulator() {
 	)
 }
 
-function addStats(statsByMode, { mode, totalGames, correct, incorrect }) {
+function addStats(
+	statsByMode: ModeStatsMap | undefined,
+	{ mode, totalGames, correct, incorrect }: StatsCount & { mode: string },
+) {
+	if (!statsByMode) return
+
 	const stats = statsByMode.get(mode)
 	if (!stats) return
 
@@ -229,7 +329,7 @@ function addStats(statsByMode, { mode, totalGames, correct, incorrect }) {
 	stats.incorrect += incorrect
 }
 
-function createStatsGroup(statsByMode) {
+function createStatsGroup(statsByMode: ModeStatsMap) {
 	const games = TRACKED_GAME_MODES.map(({ mode, label }) =>
 		createStats({
 			mode,
@@ -262,8 +362,8 @@ export async function recordGameResult(
 		answer,
 		correct,
 		feedback,
-	},
-	{ query = (sql, params) => db.query(sql, params) } = {},
+	}: RecordGameResultInput,
+	{ query = (sql: string, params?: QueryParams) => db.query(sql, params) }: QueryOptions = {},
 ) {
 	if (!trackedModeLabels.has(mode)) return false
 	const recordedDifficulty = difficulty || "easy"
@@ -300,8 +400,8 @@ export async function recordGameResult(
 }
 
 export async function updateGameResultFeedback(
-	{ userId, challengeId, feedback },
-	{ query = (sql, params) => db.query(sql, params) } = {},
+	{ userId, challengeId, feedback }: UpdateGameResultFeedbackInput,
+	{ query = (sql: string, params?: QueryParams) => db.query(sql, params) }: QueryOptions = {},
 ) {
 	if (!userId || !challengeId) return false
 
@@ -319,15 +419,15 @@ export async function updateGameResultFeedback(
 }
 
 export async function getUserGameStats(
-	userId,
+	userId: number | string,
 	{
 		visibility = PREMIUM_STATS_VISIBILITY,
 		now = new Date(),
-		query = (sql, params) => db.query(sql, params),
-	} = {},
+		query = (sql: string, params?: QueryParams) => db.query(sql, params),
+	}: { visibility?: StatsVisibility } & TimeQueryOptions = {},
 ) {
 	const visibilityRange = statsVisibilityRange({ visibility, now })
-	const params = [userId]
+	const params: unknown[] = [userId]
 	const visibilityCondition = visibilityRange
 		? `
 			AND created_at >= $2
@@ -358,11 +458,12 @@ export async function getUserGameStats(
 	)
 
 	for (const row of result.rows) {
-		if (!trackedModeLabels.has(row.mode)) continue
+		const mode = String(row.mode || "")
+		if (!trackedModeLabels.has(mode)) continue
 
 		const difficulty = normalizeDifficulty(row.difficulty)
 		const rowStats = {
-			mode: row.mode,
+			mode,
 			totalGames: normalizeCount(row?.total_games),
 			correct: normalizeCount(row?.correct),
 			incorrect: normalizeCount(row?.incorrect),
@@ -375,9 +476,9 @@ export async function getUserGameStats(
 	const byDifficulty = Object.fromEntries(
 		GAME_STAT_FILTERS.map((difficulty) => [
 			difficulty,
-			createStatsGroup(statsByFilter.get(difficulty)),
+			createStatsGroup(statsByFilter.get(difficulty) || createModeAccumulator()),
 		]),
-	)
+	) as Record<GameStatFilter, ReturnType<typeof createStatsGroup>>
 
 	return {
 		...byDifficulty.all,
@@ -385,11 +486,11 @@ export async function getUserGameStats(
 	}
 }
 
-function createHistoryWhereClause({ mode, difficulty, visibility, now }) {
-	const params: any[] = []
+function createHistoryWhereClause({ mode, difficulty, visibility, now }: HistoryWhereInput) {
+	const params: unknown[] = []
 	const conditions: string[] = []
 
-	function addParam(value) {
+	function addParam(value: unknown) {
 		params.push(value)
 		return `$${params.length}`
 	}
@@ -413,13 +514,14 @@ function createHistoryWhereClause({ mode, difficulty, visibility, now }) {
 	return { conditions, params }
 }
 
-function normalizeHistoryItem(row) {
-	const modeLabel = trackedModeLabels.get(row.mode) || row.mode
+function normalizeHistoryItem(row: HistoryRow) {
+	const mode = String(row.mode || "")
+	const modeLabel = trackedModeLabels.get(mode) || mode
 
 	return {
 		id: Number(row.id),
 		challengeId: row.challenge_id,
-		mode: row.mode,
+		mode,
 		label: modeLabel,
 		difficulty: row.difficulty || null,
 		prompt: row.prompt || "",
@@ -431,13 +533,13 @@ function normalizeHistoryItem(row) {
 }
 
 export async function getUserGameHistory(
-	userId,
-	{ mode = "all", difficulty = "all", limit = 50, offset = 0 } = {},
+	userId: number | string,
+	{ mode = "all", difficulty = "all", limit = 50, offset = 0 }: GameHistoryFilters = {},
 	{
 		visibility = PREMIUM_STATS_VISIBILITY,
 		now = new Date(),
-		query = (sql, params) => db.query(sql, params),
-	} = {},
+		query = (sql: string, params?: QueryParams) => db.query(sql, params),
+	}: { visibility?: StatsVisibility } & TimeQueryOptions = {},
 ) {
 	const boundedLimit = Math.min(Math.max(Number(limit) || 50, 1), 100)
 	const boundedOffset = Math.max(Number(offset) || 0, 0)

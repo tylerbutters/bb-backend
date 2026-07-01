@@ -1,5 +1,7 @@
 import { createHash, randomBytes } from "node:crypto"
 import { db } from "../db.js"
+import type { QueryFunction, QueryParams } from "../types/database.js"
+import type { PublicUser } from "../types/user.js"
 
 export const SESSION_COOKIE_NAME = "bb_session"
 export const SESSION_TTL_DAYS = 30
@@ -13,16 +15,20 @@ function createToken() {
 	return randomBytes(32).toString("base64url")
 }
 
-export function hashSessionToken(token) {
+export function hashSessionToken(token: string) {
 	return createHash("sha256").update(String(token)).digest("hex")
 }
 
 export function createSessionService({
-	query = (sql, params) => db.query(sql, params),
+	query = (sql: string, params?: QueryParams) => db.query(sql, params),
 	createRawToken = createToken,
 	now = () => new Date(),
+}: {
+	query?: QueryFunction
+	createRawToken?: () => string
+	now?: () => Date
 } = {}) {
-	async function createUserSession(userId) {
+	async function createUserSession(userId: number | string) {
 		const token = createRawToken()
 		const tokenHash = hashSessionToken(token)
 		const expiresAt = new Date(now().getTime() + SESSION_TTL_MS)
@@ -41,7 +47,7 @@ export function createSessionService({
 		}
 	}
 
-	async function getSessionByToken(token) {
+	async function getSessionByToken(token: string) {
 		if (!token) return null
 
 		const tokenHash = hashSessionToken(token)
@@ -72,13 +78,13 @@ export function createSessionService({
 
 		const { sessionId, ...user } = result.rows[0]
 		return {
-			sessionId,
-			user,
+			sessionId: Number(sessionId),
+			user: user as unknown as PublicUser,
 			tokenHash,
 		}
 	}
 
-	async function revokeSessionToken(token) {
+	async function revokeSessionToken(token: string) {
 		if (!token) return
 
 		await query(
@@ -92,7 +98,10 @@ export function createSessionService({
 		)
 	}
 
-	async function revokeUserSessions(userId, { exceptToken }: { exceptToken?: string } = {}) {
+	async function revokeUserSessions(
+		userId: number | string,
+		{ exceptToken }: { exceptToken?: string } = {},
+	) {
 		const exceptTokenHash = exceptToken ? hashSessionToken(exceptToken) : null
 
 		await query(
@@ -117,18 +126,18 @@ export function createSessionService({
 
 const sessionService = createSessionService()
 
-export function createUserSession(userId) {
+export function createUserSession(userId: number | string) {
 	return sessionService.createUserSession(userId)
 }
 
-export function getSessionByToken(token) {
+export function getSessionByToken(token: string) {
 	return sessionService.getSessionByToken(token)
 }
 
-export function revokeSessionToken(token) {
+export function revokeSessionToken(token: string) {
 	return sessionService.revokeSessionToken(token)
 }
 
-export function revokeUserSessions(userId, options = {}) {
+export function revokeUserSessions(userId: number | string, options: { exceptToken?: string } = {}) {
 	return sessionService.revokeUserSessions(userId, options)
 }

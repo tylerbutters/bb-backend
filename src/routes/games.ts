@@ -1,4 +1,5 @@
 import { Router } from "express"
+import type { Request, Response } from "express"
 import { HttpError, asyncHandler } from "../errors.js"
 import { clearSessionCookie, getSessionToken } from "../middleware/auth.js"
 import { validateBody, validateQuery } from "../middleware/validate.js"
@@ -20,23 +21,35 @@ import {
 } from "../services/games.js"
 import { getSessionByToken } from "../services/sessions.js"
 import { translateJapanese } from "../services/translate.js"
+import type { GameCheckResult, GameDifficulty, GameMode } from "../types/game.js"
+import type { PublicUser } from "../types/user.js"
 
 const router = Router()
 
-function formatLogFields(fields) {
+type LogFields = Record<string, unknown>
+
+interface GameCheckBody {
+	answer: string
+	challengeId: string
+	difficulty: GameDifficulty
+	mode: GameMode
+	prompt: string
+}
+
+function formatLogFields(fields: LogFields) {
 	return Object.entries(fields)
 		.filter(([, value]) => value !== undefined && value !== null && value !== "")
 		.map(([key, value]) => `${key}=${value}`)
 		.join(" ")
 }
 
-function logGameEvent(event, fields = {}) {
+function logGameEvent(event: string, fields: LogFields = {}) {
 	const details = formatLogFields(fields)
 
 	console.info(`[games] ${event}${details ? ` ${details}` : ""}`)
 }
 
-async function sendJapaneseTranslation(req, res) {
+async function sendJapaneseTranslation(req: Request, res: Response) {
 	const translation = await translateJapanese(req.validated.body.text)
 
 	res.status(200).send({
@@ -44,7 +57,7 @@ async function sendJapaneseTranslation(req, res) {
 	})
 }
 
-async function getOptionalCurrentUser(req, res) {
+async function getOptionalCurrentUser(req: Request, res: Response): Promise<PublicUser | null> {
 	const token = getSessionToken(req)
 	if (!token) return null
 
@@ -80,13 +93,7 @@ router.get(
 	validateQuery(gamePromptQuerySchema),
 	asyncHandler(async (req, res) => {
 		const { mode, difficulty } = req.validated.query
-		const promptResult = await generateGamePrompt({ mode, difficulty })
-		const promptData =
-			typeof promptResult === "string"
-				? {
-						prompt: promptResult,
-					}
-				: promptResult
+		const promptData = await generateGamePrompt({ mode, difficulty })
 		logGameEvent("prompt generated", {
 			requestId: req.requestId,
 			mode,
@@ -210,8 +217,15 @@ router.post(
 )
 
 async function recordResultAndGetQuota(
-	userId,
-	{ challengeId, mode, difficulty, prompt, answer, result },
+	userId: number,
+	{
+		challengeId,
+		mode,
+		difficulty,
+		prompt,
+		answer,
+		result,
+	}: GameCheckBody & { result: GameCheckResult },
 ) {
 	const didRecord = await recordGameResult({
 		userId,

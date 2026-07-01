@@ -76,8 +76,8 @@ export async function translateJapanese(text: string, fetchImpl = fetch) {
 	return translation
 }
 
-export function parseGoogleTranslation(data: any) {
-	if (!Array.isArray(data?.[0])) return ""
+export function parseGoogleTranslation(data: unknown) {
+	if (!Array.isArray(data) || !Array.isArray(data[0])) return ""
 
 	return data[0]
 		.map((item) => (Array.isArray(item) ? item[0] : ""))

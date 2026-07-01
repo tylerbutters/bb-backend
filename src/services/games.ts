@@ -15,6 +15,15 @@ import {
 	saveGameChallenge,
 } from "./gameChallengeStore.js"
 import { checkJapaneseGameAnswer } from "./sentences.js"
+import type {
+	GameCheckInput,
+	GameCheckResult,
+	GameCheckerContext,
+	GameDifficulty,
+	GameMode,
+	RandomNumberGenerator,
+	SentenceChunk,
+} from "../types/game.js"
 
 const GAME_CHECK_INSTRUCTIONS = {
 	translate: [
@@ -133,20 +142,39 @@ const CONJUGATION_HELPER_WORDS = new Set([
 	"せられる",
 ])
 
-function normalizeJapaneseTranslationWords(words) {
+interface NormalizedJapaneseWord {
+	kanji: string
+	kana: string
+	particle?: string
+}
+
+type CheckAnswer = (input: {
+	gameTitle: string
+	prompt: string
+	answer: string
+	checkInstructions: string
+	checkerContext: GameCheckerContext | null
+}) => Promise<GameCheckResult>
+
+interface SavedChallengeCheckDataInput extends GameCheckInput {
+	difficulty: GameDifficulty
+}
+
+function normalizeJapaneseTranslationWords(words: unknown): NormalizedJapaneseWord[] {
 	if (!Array.isArray(words)) return []
 
 	return words
 		.map((word) => {
+			const wordData = word && typeof word === "object" ? (word as SentenceChunk) : {}
 			const normalizedWord: {
 				kanji: string
 				kana: string
 				particle?: string
 			} = {
-				kanji: String(word?.kanji || "").trim(),
-				kana: String(word?.kana || "").trim(),
+				kanji: String(wordData.kanji || "").trim(),
+				kana: String(wordData.kana || "").trim(),
 			}
-			const particle = String(word?.particle || "").trim()
+			const particle = String(wordData.particle || "").trim()
 
 			if (particle) normalizedWord.particle = particle
 
@@ -155,20 +183,20 @@ function normalizeJapaneseTranslationWords(words) {
 		.filter((word) => word.kanji && word.kana)
 }
 
-function hasStandaloneAttachedParticle(words) {
+function hasStandaloneAttachedParticle(words: NormalizedJapaneseWord[]) {
 	return words.some(
 		(word) => word.kanji === word.kana && ATTACHED_PARTICLES.has(word.kanji) && !word.particle,
 	)
 }
 
-function hasConjugationHelperWord(words) {
+function hasConjugationHelperWord(words: NormalizedJapaneseWord[]) {
 	return words.some((word) => {
 		const values = [word.kanji, word.kana]
 		return values.some((value) => CONJUGATION_HELPER_WORDS.has(value))
 	})
 }
 
-export function validateConjugationPrompt(data) {
+export function validateConjugationPrompt(data: { prompt?: unknown; japaneseTranslation?: unknown }) {
 	const prompt = String(data?.prompt || "").trim()
 	const japaneseTranslation = normalizeJapaneseTranslationWords(data?.japaneseTranslation)
 
@@ -191,7 +219,7 @@ export function validateConjugationPrompt(data) {
 	}
 }
 
-function hasConjugationMetadata(words) {
+function hasConjugationMetadata(words: unknown) {
 	if (!Array.isArray(words)) return false
 
 	return words.some(
@@ -199,7 +227,7 @@ function hasConjugationMetadata(words) {
 	)
 }
 
-function gameModeError(mode) {
+function gameModeError(mode: unknown) {
 	return new HttpError(400, "Game mode is not supported.", {
 		code: "UNSUPPORTED_GAME_MODE",
 		details: {
@@ -209,7 +237,7 @@ function gameModeError(mode) {
 	})
 }
 
-export function getGameCheckInstructions(mode) {
+export function getGameCheckInstructions(mode: GameMode) {
 	const checkInstructions = GAME_CHECK_INSTRUCTIONS[mode]
 	if (!checkInstructions) throw gameModeError(mode)
 
@@ -220,6 +248,10 @@ export async function generateGamePrompt({
 	mode,
 	difficulty = "easy",
 	randomNumber = Math.random,
+}: {
+	mode: GameMode
+	difficulty?: GameDifficulty
+	randomNumber?: RandomNumberGenerator
 }) {
 	const generatedChallenge = generateGameChallengeContent({ mode, difficulty, randomNumber })
 	if (!generatedChallenge) throw gameModeError(mode)
@@ -247,8 +279,8 @@ export async function generateGamePrompt({
 }
 
 export async function checkGameAnswer(
-	{ mode, prompt, answer, challengeId, difficulty = "easy" },
-	{ checkAnswer = checkJapaneseGameAnswer } = {},
+	{ mode, prompt, answer, challengeId, difficulty = "easy" }: GameCheckInput,
+	{ checkAnswer = checkJapaneseGameAnswer }: { checkAnswer?: CheckAnswer } = {},
 ) {
 	const checkInstructions = getGameCheckInstructions(mode)
 	const { challenge, answerKey } = getSavedChallengeCheckData({
@@ -281,8 +313,8 @@ export async function checkGameAnswer(
 }
 
 export async function checkSandboxSentence(
-	{ answer },
-	{ checkAnswer = checkJapaneseGameAnswer } = {},
+	{ answer }: { answer: string },
+	{ checkAnswer = checkJapaneseGameAnswer }: { checkAnswer?: CheckAnswer } = {},
 ) {
 	return checkAnswer({
 		gameTitle: "sandbox sentence check",
@@ -297,7 +329,11 @@ function buildGameCheckerContext({
 	mode,
 	expectedJapaneseTranslation,
 	promptJapaneseTranslation,
-}) {
+}: {
+	mode: GameMode
+	expectedJapaneseTranslation: SentenceChunk[]
+	promptJapaneseTranslation?: SentenceChunk[]
+}): GameCheckerContext | null {
 	if (!Array.isArray(expectedJapaneseTranslation) || expectedJapaneseTranslation.length === 0) {
 		return null
 	}
@@ -311,13 +347,21 @@ function buildGameCheckerContext({
 		referenceAnswers: buildAcceptedJapaneseAnswerTexts(expectedJapaneseTranslation),
 		referenceAnswer: buildJapaneseAnswerFeedbackText(expectedJapaneseTranslation),
 		referenceAnswerParts: buildJapaneseAnswerFeedbackParts(expectedJapaneseTranslation),
-		shownJapaneseParts: buildJapaneseAnswerFeedbackParts(promptJapaneseTranslation),
+		shownJapaneseParts: buildJapaneseAnswerFeedbackParts(promptJapaneseTranslation || []),
 		targetConjugations: buildTargetConjugations(expectedJapaneseTranslation),
 		particleSlots: buildParticleSlots(expectedJapaneseTranslation),
 	})
 }
 
-function appendCheckerContextInstructions({ checkInstructions, mode, checkerContext }) {
+function appendCheckerContextInstructions({
+	checkInstructions,
+	mode,
+	checkerContext,
+}: {
+	checkInstructions: string
+	mode: GameMode
+	checkerContext: GameCheckerContext | null
+}) {
 	if (!checkerContext) return checkInstructions
 
 	const contextInstruction = CHECKER_CONTEXT_RULES[mode]?.instruction
@@ -326,7 +370,7 @@ function appendCheckerContextInstructions({ checkInstructions, mode, checkerCont
 	return [checkInstructions, contextInstruction].join(" ")
 }
 
-function buildTargetConjugations(sentenceChunks) {
+function buildTargetConjugations(sentenceChunks: SentenceChunk[]) {
 	if (!Array.isArray(sentenceChunks)) return []
 
 	const expectedParts = buildJapaneseAnswerFeedbackParts(sentenceChunks)
@@ -345,7 +389,7 @@ function buildTargetConjugations(sentenceChunks) {
 		.filter(Boolean)
 }
 
-function buildParticleSlots(sentenceChunks) {
+function buildParticleSlots(sentenceChunks: SentenceChunk[]) {
 	if (!Array.isArray(sentenceChunks)) return []
 
 	const expectedParts = buildJapaneseAnswerFeedbackParts(sentenceChunks)
@@ -364,18 +408,21 @@ function buildParticleSlots(sentenceChunks) {
 		.filter(Boolean)
 }
 
-function readableChunkBase(chunk) {
+function readableChunkBase(chunk: SentenceChunk) {
 	return [chunk?.kanji, chunk?.kana].filter(Boolean).join(" / ")
 }
 
-function conjugationStepLabel(step) {
+function conjugationStepLabel(step: unknown) {
 	if (typeof step === "string") return step
-	if (step && typeof step === "object") return step.type || step.text || ""
+	if (step && typeof step === "object") {
+		const stepData = step as { type?: unknown; text?: unknown }
+		return String(stepData.type || stepData.text || "")
+	}
 
 	return ""
 }
 
-function stripEmptyFields(data) {
+function stripEmptyFields(data: Record<string, unknown>): GameCheckerContext {
 	return Object.fromEntries(
 		Object.entries(data).filter(([, value]) => {
 			if (Array.isArray(value)) return value.length > 0
@@ -383,10 +430,16 @@ function stripEmptyFields(data) {
 
 			return value !== undefined && value !== null && value !== ""
 		}),
-	)
+	) as GameCheckerContext
 }
 
-function getSavedChallengeCheckData({ mode, prompt, answer, challengeId, difficulty }) {
+function getSavedChallengeCheckData({
+	mode,
+	prompt,
+	answer,
+	challengeId,
+	difficulty,
+}: SavedChallengeCheckDataInput) {
 	return {
 		challenge: findGameChallenge({ challengeId, mode, difficulty, prompt }),
 		answerKey: normalizeJapaneseAnswerText(answer),

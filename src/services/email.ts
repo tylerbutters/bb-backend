@@ -1,4 +1,5 @@
 import { HttpError } from "../errors.js"
+import type { PublicUser } from "../types/user.js"
 
 const zohoConfigKeys = [
 	"ZOHO_CLIENT_ID",
@@ -11,6 +12,10 @@ const defaultZohoAccountsUrl = "https://accounts.zoho.com.au"
 const defaultZohoMailApiUrl = "https://mail.zoho.com.au"
 const defaultZohoTimeoutMs = 10_000
 const signupNotificationRecipientAddress = "support@bunshobuilder.com"
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return Boolean(value && typeof value === "object")
+}
 
 function envValue(key: string) {
 	return process.env[key]?.trim()
@@ -47,16 +52,24 @@ function createZohoConfigError({ purpose, code }: { purpose: string; code: strin
 	})
 }
 
-function getZohoErrorMessage(data: any) {
-	if (!data || typeof data !== "object") return ""
+function getStringField(data: Record<string, unknown>, key: string) {
+	const value = data[key]
+	return typeof value === "string" ? value : ""
+}
+
+function getZohoErrorMessage(data: unknown) {
+	if (!isRecord(data)) return ""
+
+	const status = isRecord(data.status) ? data.status : {}
+	const details = isRecord(data.data) ? data.data : {}
 
 	return [
-		data.error,
-		data.error_description,
-		data.message,
-		data.status?.description,
-		data.data?.errorCode,
-		data.data?.moreInfo,
+		getStringField(data, "error"),
+		getStringField(data, "error_description"),
+		getStringField(data, "message"),
+		getStringField(status, "description"),
+		getStringField(details, "errorCode"),
+		getStringField(details, "moreInfo"),
 	]
 		.filter(Boolean)
 		.join(" ")
@@ -65,7 +78,7 @@ function getZohoErrorMessage(data: any) {
 function createZohoResponseError(
 	operation: string,
 	response: Response,
-	data: any,
+	data: unknown,
 	{ purpose, code }: { purpose: string; code: string },
 ) {
 	const zohoMessage = getZohoErrorMessage(data)
@@ -107,7 +120,7 @@ async function fetchWithTimeout(url: string, options: RequestInit = {}) {
 
 async function readResponseData(response: Response) {
 	try {
-		return await response.json()
+		return (await response.json()) as unknown
 	} catch {
 		return null
 	}
@@ -139,7 +152,7 @@ async function refreshZohoAccessToken(emailContext: { purpose: string; code: str
 
 	const data = await readResponseData(response)
 
-	if (!response.ok || !data?.access_token) {
+	if (!response.ok || !isRecord(data) || typeof data.access_token !== "string") {
 		throw createZohoResponseError("refresh the access token", response, data, emailContext)
 	}
 
@@ -265,7 +278,7 @@ export async function sendSignupConfirmationCode({ email, code }: { email: strin
 	})
 }
 
-export async function sendSignupNotificationEmail({ user }: { user: any }) {
+export async function sendSignupNotificationEmail({ user }: { user: PublicUser }) {
 	const emailContext = {
 		purpose: "Signup notification",
 		code: "SIGNUP_NOTIFICATION_EMAIL_SEND_FAILED",
@@ -367,7 +380,7 @@ export async function sendSuggestionEmail({ suggestion }: { suggestion: string }
 	}
 
 	await sendZohoMail({
-			toAddress: getSuggestionRecipientAddress() || "",
+		toAddress: getSuggestionRecipientAddress() || "",
 		subject: "New Bunsho Builder suggestion",
 		content: ["New Bunsho Builder suggestion:", "", suggestion].join("\n"),
 		emailContext,

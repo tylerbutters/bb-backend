@@ -3,6 +3,8 @@ import { db } from "../db.js"
 import { HttpError } from "../errors.js"
 import { sendSignupConfirmationCode, sendSignupNotificationEmail } from "./email.js"
 import { hashPassword, verifyPassword } from "./password.js"
+import type { QueryFunction, QueryParams } from "../types/database.js"
+import type { PublicUser } from "../types/user.js"
 
 export const SIGNUP_CONFIRMATION_REQUEST_MESSAGE =
 	"Confirmation code sent. Check your email to finish creating your account."
@@ -27,7 +29,26 @@ function createInvalidSignupCodeError() {
 	})
 }
 
-function isExpired(expiresAt, now) {
+interface SignupCredentials {
+	email: string
+	password: string
+}
+
+interface ConfirmSignupInput {
+	email: string
+	code: string
+}
+
+interface SignupConfirmationRow {
+	id: number
+	email: string
+	passwordHash: string
+	codeHash: string
+	expiresAt: Date | string
+	attemptCount: number
+}
+
+function isExpired(expiresAt: Date | string, now: () => Date) {
 	return new Date(expiresAt).getTime() <= now().getTime()
 }
 
@@ -35,7 +56,7 @@ const publicUserFields = `
 	id, email, plan, role, created_at AS "createdAt", updated_at AS "updatedAt"
 `
 
-function logSignupEvent(event, fields = {}) {
+function logSignupEvent(event: string, fields: Record<string, unknown> = {}) {
 	const details = Object.entries(fields)
 		.filter(([, value]) => value !== undefined && value !== null && value !== "")
 		.map(([key, value]) => `${key}=${value}`)
@@ -45,7 +66,7 @@ function logSignupEvent(event, fields = {}) {
 }
 
 export function createSignupConfirmationService({
-	query = (sql, params) => db.query(sql, params),
+	query = (sql: string, params?: QueryParams) => db.query(sql, params),
 	sendCode = sendSignupConfirmationCode,
 	sendSignupNotification = sendSignupNotificationEmail,
 	logSignupNotificationError = console.error,
@@ -53,8 +74,17 @@ export function createSignupConfirmationService({
 	hashValue = hashPassword,
 	verifyValue = verifyPassword,
 	now = () => new Date(),
+}: {
+	query?: QueryFunction
+	sendCode?: typeof sendSignupConfirmationCode
+	sendSignupNotification?: typeof sendSignupNotificationEmail
+	logSignupNotificationError?: (error: unknown) => void
+	createCode?: () => string
+	hashValue?: typeof hashPassword
+	verifyValue?: typeof verifyPassword
+	now?: () => Date
 } = {}) {
-	async function userExists(email) {
+	async function userExists(email: string) {
 		const result = await query(
 			`
 			SELECT id
@@ -67,7 +97,7 @@ export function createSignupConfirmationService({
 		return result.rowCount > 0
 	}
 
-	async function requestSignupConfirmation({ email, password }) {
+	async function requestSignupConfirmation({ email, password }: SignupCredentials) {
 		if (await userExists(email)) {
 			throw createDuplicateUserEmailError()
 		}
@@ -99,7 +129,7 @@ export function createSignupConfirmationService({
 		return { message: SIGNUP_CONFIRMATION_REQUEST_MESSAGE }
 	}
 
-	async function getLatestSignupConfirmation(email) {
+	async function getLatestSignupConfirmation(email: string) {
 		const result = await query(
 			`
 			SELECT id,
@@ -117,10 +147,10 @@ export function createSignupConfirmationService({
 			[email],
 		)
 
-		return result.rows[0] || null
+		return result.rows[0] ? (result.rows[0] as unknown as SignupConfirmationRow) : null
 	}
 
-	async function confirmSignup({ email, code }) {
+	async function confirmSignup({ email, code }: ConfirmSignupInput) {
 		const signupConfirmation = await getLatestSignupConfirmation(email)
 
 		if (
@@ -157,6 +187,7 @@ export function createSignupConfirmationService({
 		`,
 			[email, signupConfirmation.passwordHash],
 		)
+		const newUser = result.rows[0] as unknown as PublicUser
 
 		await query(
 			`
@@ -168,28 +199,28 @@ export function createSignupConfirmationService({
 			[email],
 		)
 		logSignupEvent("account created", {
-			userId: result.rows[0]?.id,
-			email: result.rows[0]?.email,
+			userId: newUser.id,
+			email: newUser.email,
 		})
 
 		try {
-			await sendSignupNotification({ user: result.rows[0] })
+			await sendSignupNotification({ user: newUser })
 			logSignupEvent("support notification sent", {
-				userId: result.rows[0]?.id,
-				email: result.rows[0]?.email,
+				userId: newUser.id,
+				email: newUser.email,
 			})
 		} catch (error) {
 			// Support notifications should not block a user after their account exists.
 			logSignupEvent("support notification failed", {
-				userId: result.rows[0]?.id,
-				email: result.rows[0]?.email,
+				userId: newUser.id,
+				email: newUser.email,
 			})
 			logSignupNotificationError(error)
 		}
 
 		return {
 			message: SIGNUP_CONFIRMATION_SUCCESS_MESSAGE,
-			user: result.rows[0],
+			user: newUser,
 		}
 	}
 
@@ -201,10 +232,10 @@ export function createSignupConfirmationService({
 
 const signupConfirmationService = createSignupConfirmationService()
 
-export function requestSignupConfirmation(data) {
+export function requestSignupConfirmation(data: SignupCredentials) {
 	return signupConfirmationService.requestSignupConfirmation(data)
 }
 
-export function confirmSignup(data) {
+export function confirmSignup(data: ConfirmSignupInput) {
 	return signupConfirmationService.confirmSignup(data)
 }

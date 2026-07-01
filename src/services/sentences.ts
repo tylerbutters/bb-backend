@@ -1,6 +1,7 @@
 import "../env.js"
 import { HttpError } from "../errors.js"
 import OpenAI from "openai"
+import type { GameCheckResult, GameCheckerContext } from "../types/game.js"
 
 const openai = new OpenAI({
 	apiKey: process.env.OPENAI_API_KEY,
@@ -8,8 +9,26 @@ const openai = new OpenAI({
 
 const DEFAULT_FEEDBACK_MODEL = "gpt-5.4-mini"
 const DEFAULT_FEEDBACK_MAX_OUTPUT_TOKENS = 120
+const OPENAI_REASONING_EFFORTS = new Set(["minimal", "low", "medium", "high"])
+const OPENAI_TEXT_VERBOSITIES = new Set(["low", "medium", "high"])
 
-async function createResponse(payload) {
+type OpenAIReasoningEffort = "minimal" | "low" | "medium" | "high"
+type OpenAITextVerbosity = "low" | "medium" | "high"
+
+interface OpenAIStatusError {
+	status?: number
+	message?: string
+}
+
+interface GameAnswerCheckInput {
+	gameTitle: string
+	prompt: string
+	answer: string
+	checkInstructions: string
+	checkerContext: GameCheckerContext | null
+}
+
+async function createResponse(payload: Record<string, unknown>) {
 	if (!process.env.OPENAI_API_KEY) {
 		throw new HttpError(503, "AI service is not configured.", {
 			code: "AI_SERVICE_NOT_CONFIGURED",
@@ -21,10 +40,10 @@ async function createResponse(payload) {
 		return await openai.responses.create({
 			model: process.env.OPENAI_FEEDBACK_MODEL || DEFAULT_FEEDBACK_MODEL,
 			reasoning: {
-				effort: process.env.OPENAI_FEEDBACK_REASONING_EFFORT || "low",
+				effort: feedbackReasoningEffort(),
 			},
 			text: {
-				verbosity: process.env.OPENAI_FEEDBACK_VERBOSITY || "low",
+				verbosity: feedbackTextVerbosity(),
 			},
 			max_output_tokens: feedbackMaxOutputTokens(),
 			...payload,
@@ -32,6 +51,20 @@ async function createResponse(payload) {
 	} catch (error) {
 		throw normalizeOpenAIError(error)
 	}
+}
+
+function feedbackReasoningEffort(): OpenAIReasoningEffort {
+	const configuredValue = process.env.OPENAI_FEEDBACK_REASONING_EFFORT
+	return OPENAI_REASONING_EFFORTS.has(configuredValue || "")
+		? (configuredValue as OpenAIReasoningEffort)
+		: "low"
+}
+
+function feedbackTextVerbosity(): OpenAITextVerbosity {
+	const configuredValue = process.env.OPENAI_FEEDBACK_VERBOSITY
+	return OPENAI_TEXT_VERBOSITIES.has(configuredValue || "")
+		? (configuredValue as OpenAITextVerbosity)
+		: "low"
 }
 
 function feedbackMaxOutputTokens() {
@@ -42,17 +75,22 @@ function feedbackMaxOutputTokens() {
 		: DEFAULT_FEEDBACK_MAX_OUTPUT_TOKENS
 }
 
-function normalizeOpenAIError(error) {
-	const status = error?.status
+function normalizeOpenAIError(error: unknown) {
+	const statusError = error && typeof error === "object" ? (error as OpenAIStatusError) : {}
+	const status = statusError.status
 	const message =
 		status === 429 ? "AI service is rate limited right now." : "AI service is unavailable right now."
 	const responseStatus =
-		status === 408 || status === 504 ? 504 : status === 429 || status >= 500 ? 503 : 502
+		status === 408 || status === 504
+			? 504
+			: status === 429 || (typeof status === "number" && status >= 500)
+				? 503
+				: 502
 
 	return new HttpError(responseStatus, message, {
 		code: "AI_SERVICE_ERROR",
 		cause: error,
-		logMessage: `OpenAI request failed${status ? ` with ${status}` : ""}: ${error.message}`,
+		logMessage: `OpenAI request failed${status ? ` with ${status}` : ""}: ${statusError.message || "Unknown provider error"}`,
 	})
 }
 
@@ -62,7 +100,7 @@ export async function checkJapaneseGameAnswer({
 	answer,
 	checkInstructions,
 	checkerContext,
-}) {
+}: GameAnswerCheckInput): Promise<GameCheckResult> {
 	const response = await createResponse({
 		instructions: [
 			`You judge beginner Japanese ${gameTitle} answers.`,
@@ -98,7 +136,13 @@ export async function checkJapaneseGameAnswer({
 	}
 }
 
-export async function checkJapaneseTranslation({ englishSentence, japaneseSentence }) {
+export async function checkJapaneseTranslation({
+	englishSentence,
+	japaneseSentence,
+}: {
+	englishSentence: string
+	japaneseSentence: string
+}) {
 	return checkJapaneseGameAnswer({
 		gameTitle: "sentence translation",
 		prompt: englishSentence,

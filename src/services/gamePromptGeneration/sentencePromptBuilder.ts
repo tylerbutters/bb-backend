@@ -5,13 +5,28 @@ import {
 	generateSentenceFromFrame,
 	generateSentenceWithConjugationFromFrame,
 } from "./sentenceFrames/index.js"
+import type {
+	GameContentProfile,
+	GameDifficulty,
+	GameMode,
+	GamePromptData,
+	GeneratedGameChallenge,
+	GeneratedSentence,
+	RandomNumberGenerator,
+	SentenceChunk,
+} from "../../types/game.js"
 
 export function generateSentenceGamePrompt({
 	mode,
 	difficulty = "easy",
 	gameProfile,
 	randomNumber = Math.random,
-}) {
+}: {
+	mode: GameMode
+	difficulty?: GameDifficulty
+	gameProfile: GameContentProfile
+	randomNumber?: RandomNumberGenerator
+}): GamePromptData | null {
 	const generatedChallenge = generateSentenceGameChallenge({
 		mode,
 		difficulty,
@@ -27,12 +42,17 @@ export function generateSentenceGameChallenge({
 	difficulty = "easy",
 	gameProfile,
 	randomNumber = Math.random,
-}) {
+}: {
+	mode: GameMode
+	difficulty?: GameDifficulty
+	gameProfile: GameContentProfile
+	randomNumber?: RandomNumberGenerator
+}): GeneratedGameChallenge | null {
 	const generatedSentence =
 		mode === "conjugations"
 			? generateSentenceWithConjugationFromFrame({ difficulty, randomNumber })
 			: generateSentenceFromFrame({ difficulty, randomNumber })
-	const basePrompt = {
+	const basePrompt: GamePromptData = {
 		prompt: generatedSentence.prompt,
 		source: "generated",
 		templateId: generatedSentence.templateId,
@@ -55,7 +75,19 @@ export function generateSentenceGameChallenge({
 	}
 }
 
-function buildPromptForMode({ mode, difficulty, randomNumber, generatedSentence, basePrompt }) {
+function buildPromptForMode({
+	mode,
+	difficulty,
+	randomNumber,
+	generatedSentence,
+	basePrompt,
+}: {
+	mode: GameMode
+	difficulty: GameDifficulty
+	randomNumber: RandomNumberGenerator
+	generatedSentence: GeneratedSentence
+	basePrompt: GamePromptData
+}): GamePromptData | null {
 	switch (mode) {
 		case "translate":
 			return basePrompt
@@ -101,6 +133,6 @@ function buildPromptForMode({ mode, difficulty, randomNumber, generatedSentence,
 	}
 }
 
-function removeGeneratedConjugations(japaneseTranslation) {
+function removeGeneratedConjugations(japaneseTranslation: SentenceChunk[]) {
 	return japaneseTranslation.map(({ conjugation, ...wordData }) => wordData)
 }

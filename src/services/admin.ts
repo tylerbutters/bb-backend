@@ -1,5 +1,6 @@
 import { db } from "../db.js"
 import { HttpError } from "../errors.js"
+import type { QueryFunction, QueryParams } from "../types/database.js"
 import { getUserGameStats, PREMIUM_STATS_VISIBILITY } from "./gameStats.js"
 
 const adminUserFields = `
@@ -13,13 +14,17 @@ function createUserNotFoundError() {
 }
 
 export async function listAdminUsers(
-	{ query: searchQuery = "", limit = 25, offset = 0 } = {},
-	{ query = db.query.bind(db) } = {},
+	{ query: searchQuery = "", limit = 25, offset = 0 }: {
+		query?: string
+		limit?: number
+		offset?: number
+	} = {},
+	{ query = db.query.bind(db) }: { query?: QueryFunction } = {},
 ) {
 	const boundedLimit = Math.min(Math.max(Number(limit) || 25, 1), 100)
 	const boundedOffset = Math.max(Number(offset) || 0, 0)
 	const trimmedQuery = searchQuery.trim()
-	const params: any[] = []
+	const params: QueryParams[number][] = []
 	let whereClause = ""
 
 	if (trimmedQuery) {
@@ -54,7 +59,10 @@ export async function listAdminUsers(
 	}
 }
 
-export async function getAdminUser(userId: number | string, { query = db.query.bind(db) } = {}) {
+export async function getAdminUser(
+	userId: number | string,
+	{ query = db.query.bind(db) }: { query?: QueryFunction } = {},
+) {
 	const result = await query(
 		`
 		SELECT ${adminUserFields}

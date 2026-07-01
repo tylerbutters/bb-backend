@@ -31,11 +31,13 @@ import {
 	getUserGameQuota,
 	getUserGameStats,
 	PREMIUM_STATS_VISIBILITY,
+	type StatsVisibility,
 } from "../services/gameStats.js"
+import type { PublicUser } from "../types/user.js"
 
 const router = Router()
 
-function statsVisibilityForUser(user) {
+function statsVisibilityForUser(user?: PublicUser): StatsVisibility {
 	// TODO(premium): Re-enable today-only stats/history for free accounts:
 	// return user?.plan === "premium" ? PREMIUM_STATS_VISIBILITY : FREE_STATS_VISIBILITY
 	return PREMIUM_STATS_VISIBILITY

@@ -2,8 +2,15 @@ import {
 	generateSentenceGameChallenge,
 	generateSentenceGamePrompt,
 } from "./sentencePromptBuilder.js"
+import type {
+	GameContentProfile,
+	GameDifficulty,
+	GameMode,
+	GeneratedGameChallenge,
+	RandomNumberGenerator,
+} from "../../types/game.js"
 
-const SENTENCE_FRAME_GAME_MODES = new Set([
+const SENTENCE_FRAME_GAME_MODES = new Set<GameMode>([
 	"translate",
 	"conjugations",
 	"fix sentence",
@@ -13,7 +20,7 @@ const SENTENCE_FRAME_GAME_MODES = new Set([
 
 // gameProfile describes the generated content range used to build the prompt. It is returned
 // with each prompt so callers can understand what vocabulary and grammar level was selected.
-export const GAME_CONTENT_PROFILES = {
+export const GAME_CONTENT_PROFILES: Record<GameMode, Record<GameDifficulty, GameContentProfile>> = {
 	translate: {
 		easy: {
 			vocabLevel: "easy",
@@ -105,6 +112,10 @@ export function generateGamePromptContent({
 	mode,
 	difficulty = "easy",
 	randomNumber = Math.random,
+}: {
+	mode: GameMode
+	difficulty?: GameDifficulty
+	randomNumber?: RandomNumberGenerator
 }) {
 	if (SENTENCE_FRAME_GAME_MODES.has(mode)) {
 		return generateSentenceGamePrompt({
@@ -124,7 +135,11 @@ export function generateGameChallengeContent({
 	mode,
 	difficulty = "easy",
 	randomNumber = Math.random,
-}) {
+}: {
+	mode: GameMode
+	difficulty?: GameDifficulty
+	randomNumber?: RandomNumberGenerator
+}): GeneratedGameChallenge | null {
 	if (SENTENCE_FRAME_GAME_MODES.has(mode)) {
 		return generateSentenceGameChallenge({
 			mode,
@@ -137,7 +152,7 @@ export function generateGameChallengeContent({
 	return null
 }
 
-function getGameProfile(mode, difficulty) {
+function getGameProfile(mode: GameMode, difficulty: GameDifficulty) {
 	const gameProfiles = GAME_CONTENT_PROFILES[mode]
 
 	return gameProfiles[difficulty] || gameProfiles.easy
