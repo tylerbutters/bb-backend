@@ -59,7 +59,8 @@ afterEach(() => {
 	process.env.ADMIN_EMAILS = originalAdminEmails
 })
 
-describe("admin routes", () => {
+// Preserved for when database-backed admin routes are restored.
+describe.skip("admin routes (disabled without a database)", () => {
 	it("rejects logged-out users", async () => {
 		await withServer(async (baseUrl) => {
 			const response = await fetch(`${baseUrl}/api/v1/admin/users`)

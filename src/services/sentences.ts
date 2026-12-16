@@ -3,9 +3,8 @@ import { HttpError } from "../errors.js"
 import OpenAI from "openai"
 import type { GameCheckResult, GameCheckerContext } from "../types/game.js"
 
-const openai = new OpenAI({
-	apiKey: process.env.OPENAI_API_KEY,
-})
+// AI configuration must not prevent health checks and local prompts from starting.
+let openai: OpenAI | undefined
 
 const DEFAULT_FEEDBACK_MODEL = "gpt-5.4-mini"
 const DEFAULT_FEEDBACK_MAX_OUTPUT_TOKENS = 120
@@ -37,6 +36,7 @@ async function createResponse(payload: Record<string, unknown>) {
 	}
 
 	try {
+		openai ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY })
 		return await openai.responses.create({
 			model: process.env.OPENAI_FEEDBACK_MODEL || DEFAULT_FEEDBACK_MODEL,
 			reasoning: {

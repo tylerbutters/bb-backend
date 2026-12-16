@@ -3,12 +3,13 @@ import type { NextFunction, Request, Response } from "express"
 import cors from "cors"
 import helmet from "helmet"
 import { HttpError, errorHandler } from "./errors.js"
-import adminRouter from "./routes/admin.js"
-import authRouter from "./routes/auth.js"
+// Keep account routes inactive so their imports cannot initialize the Postgres pool.
+// import adminRouter from "./routes/admin.js"
+// import authRouter from "./routes/auth.js"
 import gamesRouter from "./routes/games.js"
 import healthRouter from "./routes/health.js"
 import suggestionsRouter from "./routes/suggestions.js"
-import usersRouter from "./routes/users.js"
+// import usersRouter from "./routes/users.js"
 import { apiRateLimiter } from "./middleware/rateLimiters.js"
 import { requestLogger } from "./middleware/requestLogger.js"
 
@@ -90,9 +91,9 @@ app.use(express.json({ limit: "16kb" }))
 
 app.use(`${apiRoot}/health`, healthRouter)
 app.use(apiRoot, apiRateLimiter)
-app.use(`${apiRoot}/admin`, adminRouter)
-app.use(`${apiRoot}/users`, usersRouter)
-app.use(`${apiRoot}/login`, authRouter)
+// app.use(`${apiRoot}/admin`, adminRouter)
+// app.use(`${apiRoot}/users`, usersRouter)
+// app.use(`${apiRoot}/login`, authRouter)
 app.use(`${apiRoot}/games`, gamesRouter)
 app.use(`${apiRoot}/suggestions`, suggestionsRouter)
 

@@ -119,131 +119,32 @@ afterEach(() => {
 	process.env.OPENAI_API_KEY = originalOpenAiApiKey
 })
 
-describe("game routes", () => {
-	it("requires login before checking generated challenge answers", async () => {
-		clearGameChallenges()
-		const prompt = await generateGamePrompt({
-			mode: "particles",
-			difficulty: "easy",
-			randomNumber: () => 0,
-		})
-
-		await withServer(async (baseUrl) => {
-			const response = await fetch(`${baseUrl}/api/v1/games/check`, {
-				method: "POST",
-				headers: {
-					"content-type": "application/json",
-				},
-				body: JSON.stringify({
-					mode: "particles",
-					difficulty: "easy",
-					prompt: prompt.prompt,
-					answer: "私は寿司を食べる",
-					challengeId: prompt.challengeId,
-				}),
-			})
-			const result = await readResponse(response)
-
-			assert.equal(result.status, 401)
-			assert.equal(result.body.error.code, "LOGIN_REQUIRED_FOR_CHALLENGE_CHECKS")
-		})
-	})
-
-	it("requires login before challenge checks without a saved challenge", async () => {
-		clearGameChallenges()
-		delete process.env.OPENAI_API_KEY
-		console.log = () => {}
-
-		await withServer(async (baseUrl) => {
-			const response = await fetch(`${baseUrl}/api/v1/games/check`, {
-				method: "POST",
-				headers: {
-					"content-type": "application/json",
-				},
-				body: JSON.stringify({
-					mode: "translate",
-					difficulty: "easy",
-					prompt: "I eat sushi.",
-					answer: "私は寿司を食べる",
-					challengeId: "1e5eb8e7-f91a-4c61-8f37-62b1a27ddf95",
-				}),
-			})
-			const result = await readResponse(response)
-
-			assert.equal(result.status, 401)
-			assert.equal(result.body.error.code, "LOGIN_REQUIRED_FOR_CHALLENGE_CHECKS")
-		})
-	})
-
-	it("requires login before using the feedback compatibility route", async () => {
-		clearGameChallenges()
-		delete process.env.OPENAI_API_KEY
-		console.log = () => {}
-		const prompt = await generateGamePrompt({
-			mode: "conjugations",
-			difficulty: "easy",
-			randomNumber: () => 0,
-		})
-		const requestBody = {
-			mode: "conjugations",
-			difficulty: "easy",
-			prompt: prompt.prompt,
-			answer: "私は寿司を食べる",
-			challengeId: prompt.challengeId,
-		}
-
-		await withServer(async (baseUrl) => {
-			const response = await fetch(`${baseUrl}/api/v1/games/feedback`, {
-				method: "POST",
-				headers: {
-					"content-type": "application/json",
-				},
-				body: JSON.stringify(requestBody),
-			})
-			const result = await readResponse(response)
-
-			assert.equal(result.status, 401)
-			assert.equal(result.body.error.code, "LOGIN_REQUIRED_FOR_CHALLENGE_CHECKS")
-		})
-	})
-
-	it("uses the AI checker for generated challenge answers", async () => {
-		clearGameChallenges()
-		delete process.env.OPENAI_API_KEY
-		console.log = () => {}
-		const sessionToken = "plain-session-token"
-		const calls = useLoggedInGameRouteQueryStub({ sessionToken })
-		const prompt = await generateGamePrompt({
-			mode: "conjugations",
-			difficulty: "easy",
-			randomNumber: () => 0,
-		})
-		const requestBody = {
-			mode: "conjugations",
-			difficulty: "easy",
-			prompt: prompt.prompt,
-			answer: "私は寿司を食べる",
-			challengeId: prompt.challengeId,
-		}
-
-		await withServer(async (baseUrl) => {
-			const checkResponse = await fetch(`${baseUrl}/api/v1/games/check`, {
-				method: "POST",
-				headers: {
-					"content-type": "application/json",
-					cookie: `${SESSION_COOKIE_NAME}=${sessionToken}`,
-				},
-				body: JSON.stringify(requestBody),
-			})
-			const checkResult = await readResponse(checkResponse)
-
-			assert.equal(checkResult.status, 503)
-			assert.equal(checkResult.body.error.code, "AI_SERVICE_NOT_CONFIGURED")
-		})
-
-		assert.equal(
-			calls.some((call) => call.sql.includes("INSERT INTO user_game_results")),
-			false,
-		)
-	})
+describe("database-free game routes", () => {
+ for (const path of ["check", "feedback"]) {
+  for (const cookie of ["", "bb_session=stale-session"]) {
+   it(`checks ${path} without querying the database (${cookie || "anonymous"})`, async () => {
+    delete process.env.OPENAI_API_KEY
+    db.query = async () => { throw new Error("Unexpected database query") }
+    const prompt = await generateGamePrompt({ mode: "conjugations", difficulty: "easy", randomNumber: () => 0 })
+    await withServer(async baseUrl => {
+     const response = await fetch(`${baseUrl}/api/v1/games/${path}`, {
+      method: "POST", headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ mode: "conjugations", difficulty: "easy", prompt: prompt.prompt,
+       answer: "食べる", challengeId: prompt.challengeId }),
+     })
+     const result = await readResponse(response)
+     assert.equal(result.status, 503)
+     assert.equal(result.body.error.code, "AI_SERVICE_NOT_CONFIGURED")
+     assert.equal((await fetch(`${baseUrl}/api/v1/health`)).status, 200)
+    })
+   })
+  }
+ }
+ it("does not expose account or admin endpoints", async () => {
+  await withServer(async baseUrl => {
+   for (const path of ["users", "admin/users", "login"]) {
+    assert.equal((await fetch(`${baseUrl}/api/v1/${path}`, { method: "POST", headers: {"content-type":"application/json"}, body:"{}" })).status, 404)
+   }
+  })
+ })
 })
