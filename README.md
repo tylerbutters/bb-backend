@@ -1,6 +1,8 @@
 # Database-free operation
 
-Accounts, authentication, admin tools, account quotas, and server history are suspended. Their source and migrations are retained for deliberate restoration. The active backend does not import or initialize Postgres; no DATABASE_URL or migrations are required to build or start it. Use `npm run build` and `npm start` in the backend. AI checking still needs its existing OpenAI configuration; suggestions still need email configuration.
+Accounts, authentication, admin tools, account quotas, and server history are suspended. Their source and migrations are retained for deliberate restoration. The active backend does not import or initialize Postgres. No DATABASE_URL or migrations are required. AI checking still needs its existing OpenAI configuration and suggestions need email configuration.
+
+Render runs `npm ci` to build and `npm start` to serve the API. The postinstall hook compiles TypeScript into `dist/`, so the compiler and type declarations must be available even when npm omits development dependencies. Leave install scripts enabled. To verify a release, run both commands in order in a clean checkout with `NODE_ENV=production`, then check `GET /api/v1/health`.
 
 All visitors can play and open Stats. History is stored under `bbLocalGameResults:browser`, with a one-time copy of the last active account's local history. Original account history is preserved. History does not sync across devices and clearing browser data removes it. If persistence is blocked or full, new results remain in memory until reload and the app displays a notice.
 
